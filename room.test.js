@@ -4,9 +4,9 @@ import { randomBytes } from "node:crypto";
 import { start } from "./dev.js";
 
 // Waits for the next JSON message that matches.
-function next(ws, match, timeout = 15000) {
+function next(ws, match, timeout = 15000, label = "message") {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(Error("no message")), timeout);
+    const timer = setTimeout(() => reject(Error("no " + label)), timeout);
     const on = (e) => {
       if (typeof e.data !== "string" || e.data === "pong") return;
       const m = JSON.parse(e.data);
@@ -19,6 +19,17 @@ function next(ws, match, timeout = 15000) {
   });
 }
 
+// Pushes can race with the socket opening; ask again until it matches.
+async function presenceWhere(teacher, match) {
+  for (let i = 0; i < 20; i++) {
+    const got = next(teacher, (m) => m.t === "presence" && match(m), 1000);
+    teacher.send(JSON.stringify({ t: "presence" }));
+    try {
+      return await got;
+    } catch {}
+  }
+  throw Error("presence never matched");
+}
 test("one WebSocket per class: same answers as HTTP, presence and pushes", async (t) => {
   const password = randomBytes(32).toString("hex");
   const mf = await start(password);
@@ -131,9 +142,9 @@ test("one WebSocket per class: same answers as HTTP, presence and pushes", async
   assert.equal(studentRes.headers.get("sec-websocket-protocol"), "fiasko");
   const student = studentRes.webSocket;
   student.accept();
-  const online = await next(
+  const online = await presenceWhere(
     teacher,
-    (m) => m.t === "presence" && Object.keys(m.seen).length === 1,
+    (m) => Object.keys(m.seen).length === 1,
   );
   const attempt = Object.keys(online.seen)[0];
 
@@ -145,16 +156,16 @@ test("one WebSocket per class: same answers as HTTP, presence and pushes", async
       body: JSON.stringify({ token }),
     })
   ).json();
-  const changed = next(teacher, (m) => m.t === "changed");
+  const changed = next(teacher, (m) => m.t === "changed", 15000, "changed");
   student.send(JSON.stringify({ t: "request", id: 7, body: { token } }));
-  const reply = await next(student, (m) => m.t === "reply");
+  const reply = await next(student, (m) => m.t === "reply", 15000, "reply 7");
   assert.equal(reply.id, 7);
   assert.equal(reply.status, 200);
   assert.equal(reply.data.state, http.state);
   assert.equal((await changed).attempt, attempt);
 
   // The teacher starts the test: the student's page is told at once.
-  const poke = next(student, (m) => m.t === "poke");
+  const poke = next(student, (m) => m.t === "poke", 15000, "poke");
   await write("runs/" + id, { action: "start" }, "PATCH");
   await poke;
   student.send(JSON.stringify({ t: "request", id: 8, body: { token } }));
@@ -171,9 +182,6 @@ test("one WebSocket per class: same answers as HTTP, presence and pushes", async
   await pong;
 
   student.close(1000, "done");
-  await next(
-    teacher,
-    (m) => m.t === "presence" && Object.keys(m.seen).length === 0,
-  );
+  await presenceWhere(teacher, (m) => Object.keys(m.seen).length === 0);
   teacher.close(1000, "done");
 });
