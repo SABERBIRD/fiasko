@@ -186,6 +186,9 @@ test("Foundation", async (t) => {
       await click("Змінити вагу");
       await page.getByText(/Козацтво.*Вага 3/).waitFor();
       await page.reload();
+      // Keys live only in memory: a reload asks for the teacher key again.
+      await fill("Ключ учителя", password);
+      await click("Увійти");
       await page.getByText("Опишіть подію").waitFor();
       assert.equal(
         await page.locator("html").getAttribute("data-theme"),
