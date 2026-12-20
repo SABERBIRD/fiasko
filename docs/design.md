@@ -29,4 +29,8 @@ Paste questions as text → launch → see grades, in as few steps as possible.
 - Direction chosen: retro computing. Pastel windows with a dark outline, a hard offset shadow without blur and coloured title bars; data such as the class list shown in an amber CRT-style terminal with scan lines and rare short glitches. The brighter pink palette is preferred over the muted yellow one.
 - Avoid paths, file extensions and drive letters in visible text; use plain names such as «9-А · наживо».
 - Weak devices: no blur, backdrop filters, large soft shadows or continuous animation. Static backgrounds are drawn once. Glitches and the blinking cursor stop under reduced motion.
-- Open: how light and dark themes treat the light windows and the dark terminal.
+- Two themes, chosen automatically from the device setting, with a manual switch in «Налаштування»:
+  - Light: pastel windows on a light background; the terminal becomes a light "printout": dark amber text on cream paper, faint scan lines, no glow.
+  - Dark: dark purple windows with the same coloured title bars; the terminal is amber on near-black with glow and scan lines.
+  - Both themes keep text contrast at least 4.5:1. Title bar text is dark or white, whichever reads better on that bar colour.
+- Window title bars carry three decorative dots on the right, about the size of small buttons, styled so they do not look pressable: no border, no hover state, default cursor, hidden from screen readers. Windows cannot be minimised, maximised or closed.

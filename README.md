@@ -91,6 +91,8 @@ The 0.6 upgrade uses the existing 0005 schema. Restart the local server after up
 
 ### Production deployment
 
+**Branch rule.** `main` is the live site: every push to `main` deploys automatically. Never push unfinished or untested work to `main`. Work in a separate branch and merge into `main` only when the change is finished, builds, passes `npm test` and is approved for release. See [AGENTS.md](AGENTS.md#branches-read-before-any-push).
+
 Pushes to main run [Fiasko production](.github/workflows/deploy.yml). Use Actions → Fiasko production → Run workflow on main to retry. Protect main and review workflow changes. Only trusted maintainers should have write access. Review the [pilot requirements](ROADMAP.md) and [retention policy](docs/identity.md) before using real data.
 
 Register a workers.dev subdomain in Cloudflare. Reserve the Worker name `fiasko` and D1 name `fiasko-production`. The workflow provisions these resources. In GitHub Settings → Secrets and variables → Actions add three repository secrets.

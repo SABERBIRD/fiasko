@@ -1,5 +1,13 @@
 # Working agreement
 
+## Branches: read before any push
+
+- `main` is the live site. Every push to `main` deploys to production automatically through GitHub Actions, including database migrations.
+- Never push or merge unfinished, untested or experimental work into `main`. Not even a "small fix".
+- Do all work in a separate branch. Merge into `main` only when the change is finished, `npm run build` and `npm test` pass, the relevant acceptance checks were run, and the owner agreed to release it.
+- Documentation-only changes follow the same rule, because a push to `main` still triggers a deployment.
+- If `main` breaks the site, fix it in a branch and merge the fix; do not experiment on `main`.
+
 Read README.md, ROADMAP.md and the relevant linked specification before changing code. Start with the first unfinished milestone unless assigned a narrower task. Keep changes reviewable. Record implementation status only after verification. Update the owning document when behavior changes.
 
 - Use English in code and technical docs. Use Ukrainian for visible UI, errors, accessibility labels and teacher prompts.
