@@ -46,6 +46,24 @@ Student responses never carry grading keys or other attempts. Protect every reco
 
 Prefer one append per changed batch and compact checkpoints over per-event rows. Count index updates, summary writes, cleanup and retries. Three billed rows per interval already use 97,200 writes/day. Budget reads with indexed deltas. Test heartbeats separately and avoid writing redundant full drafts. Reserve capacity for final answers, reduce optional history first and report gaps. Verify current [Worker limits](https://developers.cloudflare.com/workers/platform/limits/), [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) and [database limits](https://developers.cloudflare.com/d1/platform/limits/) before deployment.
 
+## Target: one persistent connection per class (agreed 20 December 2026)
+
+Agreed with the owner as the target for the rebuild together with encryption and the new screens. Not built yet; nothing changes in the current code before that rebuild.
+
+- Each running class is one Cloudflare Durable Object. The student's page keeps one WebSocket to it, and so does the teacher's class screen. The object uses the WebSocket Hibernation API, so an idle class costs no duration, and keep-alive pings are protocol pings that are not billed.
+- Cloudflare bills 20 incoming WebSocket messages as one request. The teacher gets updates pushed instead of polling every 10 seconds.
+- The object keeps live state and writes to D1 (or R2 for replay journals) in batches, not on every message.
+- Rough cost (estimate, 6 lessons of 30 learners a day per teacher, replay kept 30 days): free plan about 5 to 7 teachers; Workers Paid ($5 a month) about $5 for 10 teachers and $11 to $12 for 50. Current request-per-action design for comparison: free about 1 teacher, $7 to $8 for 10, about $100 for 50. Sources: [Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/), [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/), [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/).
+
+**Owner's rule for weak phones and bad networks** (his words, summarised): Wi-Fi and mobile internet in schools are bad. The student's device records everything locally, as today. When the connection drops, the test keeps working, and everything recorded is sent once the connection is back. The connection must never load the student's phone or network. A few seconds of delay before the teacher sees something is fine; a glitching phone or network for the student is not.
+
+Consequences for the design:
+- Local recording in IndexedDB stays the source of truth on the student's device; the socket only transports it.
+- Messages are small and batched (for example, typing is sent as one message per pause, not per key).
+- Reconnection uses backoff with jitter and resends unacknowledged batches by ID, so the server can deduplicate as it does today.
+- No heavy work in the student's page while the socket reconnects; the test UI never waits for the network.
+- If WebSocket is unavailable (blocked by a school proxy), fall back to sending the same batches over plain HTTP.
+
 ## Foundation storage
 
 Migration 0001 seeds the pilot owner without credentials. The Worker limits sign-in to ten attempts per minute per hashed connecting IP. Session tokens are random and stored only as digests. The public shell contains no teacher records. All record routes use the teacher session and return non-cacheable responses.
