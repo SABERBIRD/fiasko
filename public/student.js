@@ -8,7 +8,7 @@ let token,
   busy = false,
   stopped = false,
   locked = false;
-let segment = crypto.randomUUID(),
+let segment = uuid(),
   seq = 0,
   dirty = false,
   remaining,
@@ -24,7 +24,7 @@ async function request(route, data) {
       method: "POST",
       body: JSON.stringify(data),
       credentials: "omit",
-      signal: AbortSignal.timeout(12000),
+      signal: timeoutSignal(12000),
     });
   } catch {
     throw Error("Немає зв’язку. Дані ще не отримано.");
@@ -99,7 +99,7 @@ function browserProfile({ scope, history }) {
         last.setUTCMonth(last.getUTCMonth() + 1, 0);
         expiry.setUTCDate(Math.min(day, last.getUTCDate()));
       } else expiry.setUTCDate(expiry.getUTCDate() + 1);
-      entry = { profile: crypto.randomUUID(), expires: +expiry };
+      entry = { profile: uuid(), expires: +expiry };
       localStorage.setItem(key, JSON.stringify(entry));
     }
     return { scope, profile: entry.profile };
@@ -425,12 +425,12 @@ function schedule(delay) {
 function snapshot() {
   return {
     version: 2,
-    batch: crypto.randomUUID(),
+    batch: uuid(),
     generation: local.generation,
     revision: local.revision,
     position: local.position,
     furthest: local.furthest,
-    draft: structuredClone(local.draft),
+    draft: JSON.parse(JSON.stringify(local.draft)),
     submit: local.intent === "submit",
     seq: local.seq ?? 0,
   };
@@ -460,7 +460,7 @@ async function sendHistory() {
           local.events[0] = { seq: local.events[0].seq, kind: "gap" };
           continue;
         }
-        local.chunk = { batch: crypto.randomUUID(), count };
+        local.chunk = { batch: uuid(), count };
         await persist();
       }
       const { count, batch } = local.chunk;

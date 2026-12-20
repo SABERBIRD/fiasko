@@ -42,7 +42,7 @@ export function replacement(before, after) {
   while (at < before.length && before[at] === after[at]) at++;
   while (
     end < Math.min(before.length, after.length) - at &&
-    before.at(-1 - end) === after.at(-1 - end)
+    before[before.length - 1 - end] === after[after.length - 1 - end]
   )
     end++;
   return {

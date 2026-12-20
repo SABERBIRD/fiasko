@@ -5,6 +5,7 @@
 - `main` is the live site. Every push to `main` deploys to production automatically through GitHub Actions, including database migrations.
 - Never push or merge unfinished, untested or experimental work into `main`. Not even a "small fix".
 - Do all work in a separate branch. Merge into `main` only when the change is finished, `npm run build` and `npm test` pass, the relevant acceptance checks were run, and the owner agreed to release it.
+- Every push to any other branch runs the same build and tests on GitHub ("Fiasko check"). It never deploys. Check that it is green before asking to merge.
 - Documentation-only changes follow the same rule, because a push to `main` still triggers a deployment.
 - If `main` breaks the site, fix it in a branch and merge the fix; do not experiment on `main`.
 

@@ -79,6 +79,21 @@ function form(text, fn, ...items) {
   });
   return f;
 }
+// Fallbacks for Safari before 15.4 and 16 (iOS 15 phones are still common in classrooms).
+function uuid() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 15) | 64;
+  b[8] = (b[8] & 63) | 128;
+  const h = [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+function timeoutSignal(ms) {
+  if (AbortSignal.timeout) return AbortSignal.timeout(ms);
+  const c = new AbortController();
+  setTimeout(() => c.abort(), ms);
+  return c.signal;
+}
 async function api(path, method = "GET", body) {
   const res = await fetch("/api/teacher/" + path, {
     method,
@@ -289,7 +304,7 @@ function editQuestion(q = {}) {
   const choices = el("div"),
     options = el("div");
   function add(o = {}) {
-    const id = o.id || crypto.randomUUID(),
+    const id = o.id || uuid(),
       text = field(o.text),
       key = field(q.correct?.includes(id), "checkbox");
     const photo = imageField(o),
