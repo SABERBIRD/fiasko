@@ -778,8 +778,11 @@ export async function classroomChecks(
               await page
                 .getByText("Роботу прийнято")
                 .waitFor({ timeout: 14000 });
-              assert.equal(receipts.length, 3);
+              // Two lost replies over HTTP; the third try may go over HTTP
+              // or the class WebSocket. Every try gets the same receipt.
+              assert.ok(receipts.length >= 2);
               assert.ok(receipts[0] && new Set(receipts).size === 1);
+              await page.getByText("Квитанція " + receipts[0]).waitFor();
             }
             await page.getByText("Роботу прийнято").waitFor();
           }),
