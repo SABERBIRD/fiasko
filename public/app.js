@@ -156,9 +156,43 @@ function login(mode = "signin") {
   const email = emailField();
   const switcher = row(
     mode === "signin"
-      ? button("Забули пароль?", () => login("recover"))
-      : button("Назад до входу", () => login("signin")),
+      ? button("Створити обліковий запис", () => login("signup"))
+      : button("Уже є обліковий запис", () => login("signin")),
+    mode === "recover" ? "" : button("Забули пароль?", () => login("recover")),
   );
+  if (mode === "signup") {
+    const invite = field("", "password"),
+      password = passwordField("new-password"),
+      repeat = passwordField("new-password");
+    invite.autocomplete = "off";
+    section.replaceChildren(
+      el("h1", "Новий обліковий запис"),
+      form(
+        "Створити",
+        async () => {
+          if (password.value !== repeat.value)
+            throw Error("Паролі не збігаються.");
+          status.textContent = "Створюємо ключі…";
+          const made = await createKeys(password.value);
+          await post("account", {
+            invite: invite.value,
+            email: email.value,
+            ...made.request,
+          });
+          const pw = await passwordKeys(password.value, made.request.kdf);
+          vault = await unlockKeys(made.request.keys, pw.wrap);
+          status.textContent = "";
+          showPhrase(made.phrase, () => openPage());
+        },
+        label("Код запрошення", invite),
+        label("Пошта", email),
+        label("Пароль, щонайменше 10 знаків", password),
+        label("Повторіть пароль", repeat),
+      ),
+      switcher,
+    );
+    return;
+  }
   if (mode === "recover") {
     const phrase = field(""),
       password = passwordField("new-password");
@@ -225,45 +259,9 @@ function login(mode = "signin") {
     ),
   );
 }
-// Session opened with the old teacher key: offer email and password instead.
-function createAccountPanel() {
-  const email = emailField(),
-    password = passwordField("new-password"),
-    repeat = passwordField("new-password");
-  section.append(
-    el("h2", "Вхід поштою і паролем"),
-    el(
-      "p",
-      "Після цього старий ключ учителя перестане працювати, а всі ваші дані залишаться.",
-    ),
-    form(
-      "Створити обліковий запис",
-      async () => {
-        if (password.value !== repeat.value)
-          throw Error("Паролі не збігаються.");
-        status.textContent = "Створюємо ключі…";
-        const made = await createKeys(password.value);
-        await post("account", { email: email.value, ...made.request });
-        const pw = await passwordKeys(password.value, made.request.kdf);
-        vault = await unlockKeys(made.request.keys, pw.wrap);
-        status.textContent = "";
-        showPhrase(made.phrase, () => openPage("settings"));
-      },
-      label("Пошта", email),
-      label("Пароль, щонайменше 10 знаків", password),
-      label("Повторіть пароль", repeat),
-    ),
-  );
-}
 async function accountPanel(ticket) {
-  let info;
-  try {
-    info = await api("account");
-  } catch {
-    if (generation === ticket) createAccountPanel();
-    return;
-  }
-  if (generation !== ticket) return;
+  const info = await api("account").catch(() => null);
+  if (!info || generation !== ticket) return;
   const current = passwordField("current-password"),
     next = passwordField("new-password"),
     confirm = passwordField("current-password");

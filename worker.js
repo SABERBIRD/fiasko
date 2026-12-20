@@ -182,7 +182,7 @@ async function api(req, env, url) {
   if (
     method === "POST" &&
     !id &&
-    (["kdf", "recover"].includes(kind) ||
+    (["kdf", "account", "recover"].includes(kind) ||
       (kind === "session" && (await peekEmail())))
   )
     return accountsOpen(sql, kind, await body(), req, env, now);
@@ -196,7 +196,7 @@ async function api(req, env, url) {
       401,
     );
     const hash = await digest(clean((await body()).password));
-    requireValue(keyMatches(env, hash), "Невірний ключ.", 401);
+    requireValue(inviteMatches(env, hash), "Невірний ключ.", 401);
     return openSession(sql, "pilot", now);
   }
   const key = await digest(

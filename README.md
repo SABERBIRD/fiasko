@@ -39,7 +39,7 @@ npm test
 npm run dev
 ```
 
-Tests default to /usr/bin/chromium. Set CHROMIUM to another executable path if needed. Tests use a fresh in-memory D1 database. Development uses Miniflare on a free loopback port and applies missing migrations 0001 through 0008 on startup. Restart after editing source files. The ignored .local directory holds the database and a newly generated teacher-key file for each startup. Open the printed address followed by /teacher. Paste the file contents into Ключ учителя. To try email and password sign-in, create the account in Налаштування; the key then stops working for that database (see docs/encryption.md). Use only synthetic data. Existing sessions last up to eight hours or until logout.
+Tests default to /usr/bin/chromium. Set CHROMIUM to another executable path if needed. Tests use a fresh in-memory D1 database. Development uses Miniflare on a free loopback port and applies missing migrations 0001 through 0008 on startup. Restart after editing source files. The ignored .local directory holds the database and a newly generated teacher-key file for each startup. Open the printed address followed by /teacher. Either paste the file contents into Ключ учителя, or create an account with that value as the invite code (the first account takes over the key's data and the key then stops working; see docs/encryption.md). Use only synthetic data. Existing sessions last up to eight hours or until logout.
 
 ### Smoke check
 

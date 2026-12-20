@@ -16,9 +16,9 @@ Fiasko follows the Proton and Bitwarden model.
 | Key | Who creates it | Where it lives | Protects |
 |---|---|---|---|
 | Teacher password | Teacher | Teacher's head or password manager | Unwraps the account key |
-| Account key (AES-256-GCM) | Teacher's browser when the account is created | Server, wrapped by the password key and by the recovery key | Question bank, classes, rosters, results, grades, notes, settings |
-| Teacher key pair (ECDH P-256) | Teacher's browser when the account is created | Public key on the server in plain; private key on the server wrapped by the account key | Learner answers and replay journals sent from student devices |
-| Recovery phrase | Teacher's browser when the account is created | Shown once; teacher stores it. Server keeps only a verifier | Backup copy of the account key |
+| Account key (AES-256-GCM) | Teacher's browser at sign-up | Server, wrapped by the password key and by the recovery key | Question bank, classes, rosters, results, grades, notes, settings |
+| Teacher key pair (ECDH P-256) | Teacher's browser at sign-up | Public key on the server in plain; private key on the server wrapped by the account key | Learner answers and replay journals sent from student devices |
+| Recovery phrase | Teacher's browser at sign-up | Shown once; teacher stores it. Server keeps only a verifier | Backup copy of the account key |
 | Run key (AES-256-GCM) | Teacher's browser when a run opens | In the run link after `#`, which browsers never send to the server; a copy is wrapped by the account key | The student-visible test (questions and options without answer keys) and the roster labels shown at admission |
 | Attempt key (AES-256-GCM) | Student's browser on joining | Student's browser; a copy goes to the teacher encrypted to the teacher's public key | Messages from the teacher back to this student, such as result counts |
 
@@ -36,9 +36,9 @@ The server still sees, because it must route and time things: account email, tha
 
 ## Flows
 
-1. **Account creation.** The browser creates the account key, the key pair and the recovery phrase. It uploads the public key, the wrapped account key (twice: by password and by recovery phrase), the wrapped private key and the authentication value. The teacher must confirm they saved the recovery phrase before continuing.
+1. **Sign-up.** The browser creates the account key, the key pair and the recovery phrase. It uploads the public key, the wrapped account key (twice: by password and by recovery phrase), the wrapped private key and the authentication value. The teacher must confirm they saved the recovery phrase before continuing.
 2. **Sign-in on any device.** The teacher enters email and password. The browser derives keys locally, authenticates, downloads the wrapped keys and unwraps them. Nothing readable is cached on a shared computer after sign-out. A later option: approve a new device from a signed-in one with a QR code.
-3. **Forgotten password.** The recovery phrase unwraps the backup copy of the account key and the teacher sets a new password. Without the password and the phrase, the data cannot be recovered by anyone, including the service. The interface must say this plainly when the account is created and in «Налаштування».
+3. **Forgotten password.** The recovery phrase unwraps the backup copy of the account key and the teacher sets a new password. Without the password and the phrase, the data cannot be recovered by anyone, including the service. The interface must say this plainly at sign-up and in «Налаштування».
 4. **Preparing a test.** Selection, pools and variants run in the teacher's browser (the selection code already runs in both places). The server stores the encrypted bank and snapshots.
 5. **Opening a run.** The teacher's browser creates the run key, encrypts the student-visible test and the roster labels with it, and puts the run key and a fingerprint of the teacher's public key into the link after `#`. The fingerprint lets the student's browser detect a substituted public key.
 6. **Student answers.** The student's browser decrypts the test with the run key, checks the teacher's key fingerprint, and encrypts every answer batch and replay chunk to the teacher's public key. The server stores and orders ciphertext, deduplicates by batch ID, enforces deadlines and keeps receipts as today.
@@ -54,19 +54,17 @@ The server still sees, because it must route and time things: account email, tha
 
 ## Stages
 
-1. **Accounts and keys (built in the working branch).** Sign-in, recovery and password change as described above, with nothing encrypted yet.
-   - There is no sign-up page. The teacher signs in with the old teacher key once, and in «Налаштування» turns that session into an account with email and password. The account keeps all data made with the key (owner `pilot`), and the old key stops working.
-   - The tables already allow more than one teacher (each account is its own owner), so the owner can add teachers by invitation later. No invitation flow exists yet.
+1. **Accounts and keys (built in the working branch).** Sign-up, sign-in, recovery and password change as described above, with nothing encrypted yet.
+   - Sign-up needs an invite code. For now the code is the old teacher key (`TEACHER_SHA256`), so only the owner can hand out accounts.
+   - The first account takes over everything made with the old teacher key (owner `pilot`). After that the old key no longer signs in. Every later account starts empty.
    - The server stores SHA-256 of the derived authentication value and of the recovery value, the PBKDF2 parameters (600,000 iterations, random 16-byte salt) and the wrapped keys. An unknown address gets a stable made-up salt, so the sign-in form does not reveal which addresses have accounts.
    - Derivation: PBKDF2 gives 32 bytes; HKDF-SHA256 turns them into the authentication value (`fiasko auth v1`) and the wrapping key (`fiasko wrap v1`). The recovery phrase is 20 random bytes written as 32 Crockford base32 characters in groups of four; it goes through HKDF only, because it is already random.
    - Unwrapped keys stay in the tab's memory as non-extractable WebCrypto keys and are dropped on sign-out or reload. Stage 2 adds an unlock step after a reload.
-   - Routes: `POST /api/teacher/kdf`, `POST /api/teacher/session` with an email (sign-in), `POST /api/teacher/recover`, and for a signed-in session `POST /api/teacher/account` (create the account), `GET` and `PUT /api/teacher/account`. Sign-in and recovery share the limit of ten attempts per minute per address.
+   - Routes: `POST /api/teacher/kdf`, `POST /api/teacher/account` (sign-up), `POST /api/teacher/session` with an email (sign-in), `POST /api/teacher/recover`, `GET` and `PUT /api/teacher/account`. Sign-in, sign-up and recovery share the limit of ten attempts per minute per address.
 2. **Encrypted bank, classes and tests.** The teacher's browser encrypts records with the account key. Import preview, validation and selection move to the browser.
 3. **Encrypted runs.** Run key in the link, answers encrypted to the teacher's public key, scoring, dashboard, results and replay in the teacher's browser. Font masking (docs/agents.md, measure 5) is done here, in the teacher's browser, before the test is encrypted.
 
 ## Decisions taken for now
-
-- **One teacher, no open registration** (owner's decision, 20 December 2026). The service runs on free plans, and several teachers signing up at once could use up the free limits and stop the site. More teachers may be added later by the owner's invitation. Rough capacity (estimate without real data, 6 lessons of 30 learners a day, replay kept 30 days): the free plan fits about one teacher and only with shorter replay retention; Workers Paid ($5 a month) fits about 10 to 12 teachers for about $7 to $8 a month in total. See [architecture.md](architecture.md) for the load figures.
 
 Chosen as defaults on 20 December 2026 while the owner reviews the design; easy to revisit:
 
@@ -76,4 +74,4 @@ Chosen as defaults on 20 December 2026 while the owner reviews the design; easy 
 
 ## Decisions still open
 
-- How the owner invites additional teachers later.
+- Who may create accounts once the service is open to other schools (today: invite code only).

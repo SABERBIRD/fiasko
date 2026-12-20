@@ -22,7 +22,7 @@ test("recovery phrase round trip and tolerant input", () => {
   assert.throws(() => phraseBytes("ABCD"), /32 знаки/);
 });
 
-test("teacher account from the old key, sign-in, recovery, password change", async (t) => {
+test("teacher accounts: sign-up, sign-in, recovery, password change", async (t) => {
   const invite = randomBytes(32).toString("hex");
   const mf = await start(invite);
   t.after(() => mf.dispose());
@@ -51,25 +51,20 @@ test("teacher account from the old key, sign-in, recovery, password change", asy
 
   const email = "olena@school.example";
   const made = await createKeys("перший пароль 123");
-  // No open sign-up: creating an account needs a signed-in session.
-  assert.equal(
-    (await call("account", { email, ...made.request })).res.status,
-    401,
-  );
-  const signup = await call(
-    "account",
-    { email, ...made.request },
-    "POST",
-    legacyCookie,
-  );
+  const wrongInvite = await call("account", {
+    invite: "nope",
+    email,
+    ...made.request,
+  });
+  assert.equal(wrongInvite.res.status, 401);
+  const signup = await call("account", { invite, email, ...made.request });
   assert.equal(signup.res.status, 200, signup.data.error);
   const stored = await db.prepare("SELECT * FROM accounts").first();
   assert.equal(stored.owner, "pilot");
   assert.notEqual(stored.auth, made.request.auth);
   assert.ok(!JSON.stringify(stored).includes(made.phrase));
   assert.equal(
-    (await call("account", { email, ...made.request }, "POST", legacyCookie))
-      .res.status,
+    (await call("account", { invite, email, ...made.request })).res.status,
     409,
   );
 
@@ -135,6 +130,16 @@ test("teacher account from the old key, sign-in, recovery, password change", asy
     200,
   );
 
-  const mine = await call("account", null, "GET", cookieOf(again.res));
-  assert.equal(mine.data.email, email);
+  // A second teacher gets an empty account of their own.
+  const other = await createKeys("пароль другого 789");
+  const second = await call("account", {
+    invite,
+    email: "taras@school.example",
+    ...other.request,
+  });
+  assert.equal(second.res.status, 200);
+  const theirs = await call("classes", null, "GET", cookieOf(second.res));
+  assert.deepEqual(theirs.data, []);
+  const mine = await call("account", null, "GET", cookieOf(second.res));
+  assert.equal(mine.data.email, "taras@school.example");
 });
