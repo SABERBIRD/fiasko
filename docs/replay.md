@@ -6,6 +6,21 @@ Show class, test, elapsed and remaining time, last successful teacher poll, coun
 
 Place a small indicator before each name. On a newly received batch or heartbeat briefly brighten it and fade over about 600 ms. Drive it from a new receipt ID, never a local interval or an unchanged dashboard poll. Coalesce bursts. Keep a steady baseline between updates. Proposed thresholds: fresh through 30 s, delayed through 60 s, then unknown. Show exact time as accessible text. Under reduced motion update text without pulsing. When the teacher poll fails mark the whole display stale. Do not infer that the entire class disconnected.
 
+## Agreed replay screen (December 2026)
+
+Agreed with the product owner on a grey wireframe. This section overrides older wording below where they differ.
+
+Terms used in UI and discussion: «відтворення» is the whole screen and feature, «журнал подій» is the event list, «шкала» is the time bar.
+
+- One continuous timeline per learner per attempt. No per-answer timelines.
+- Left: журнал подій, one row per event with time, icon and a plain explanation. The current event is highlighted and kept in view. Clicking a row seeks to it.
+- Bottom: шкала like a video player. Drag it to scrub; the log follows and highlights the current event. Markers show events, hidden intervals are shaded. Buttons: previous event, play/pause, next event, speed. Keys: ← → previous and next event, Space play/pause, Home/End. An option skips pauses.
+- Centre: all questions of the attempt as separate blocks in one list, in test order, as the teacher sees them. The block the learner is working on is framed and kept in view on the teacher's side.
+- Actions are shown as icons and labels over the blocks: click on an option or field, typing, erasing, copy, paste, selection, moving to another question, leaving and returning to the tab, submit. Typing plays character by character. Pasted text stays marked while it remains in the answer.
+- Do not reproduce the learner's screen. Screen size, orientation, scroll position and pointer coordinates are not recorded or shown. Pointer movement may be shown only as an informational event such as «рухав мишею, 3 с».
+- Selection is mapped to content, not to the screen: record the element (question text, option, answer field) and the character range inside it. The teacher's view highlights the same text. Select-all highlights every block.
+- While the learner was away from the tab, the centre shows a notice with the elapsed time of that interval. The notice disappears once the learner returns.
+
 ## Event contract
 
 Store ordered semantic changes instead of video. Envelope contains schema version, attempt ID, writer generation, batch ID, clock segment, server arrival timestamp and an ordered event list. Each event has an increasing sequence, elapsed milliseconds, stable question ID when relevant and a typed payload. Example fixture:
@@ -20,7 +35,7 @@ Store ordered semantic changes instead of video. Envelope contains schema versio
 ]
 ```
 
-- Record start, question open/previous/next/jump, option toggle, clear, relevant button action, selection range, copy length, sampled scroll position, submit and timeout. Infer unanswered states from snapshots.
+- Record start, question open/previous/next/jump, option toggle, clear, relevant button action, selection (element and character range), copy length, pointer-movement intervals without coordinates, submit and timeout. Do not record scroll positions or screen geometry. Infer unanswered states from snapshots.
 - Record focus and visibility separately. Log reconnection, generation changes, known gaps and extensions. Preserve order through reloads with clock segments and sequence IDs. Browser clocks and reported times are approximate.
 - Record text edits as replacements using UTF-16 offsets against the previous revision. Observe input and actual value changes. Use beforeinput, paste and composition events as hints. Deduplicate overlapping events. Handle deletion, correction, undo, redo, dictation, drag/drop and IME composition. Label unknown input honestly. Never infer paste solely from size.
 - Restrict capture to the test UI. No system-wide input capture. Keep periodic checkpoints, e.g. every 60 seconds locally or generated from stored batches on demand. Include current question, order, drafts, selections, visibility and last applied sequence. Missing revisions require a gap marker and resumption from a valid snapshot.
@@ -29,7 +44,7 @@ Store ordered semantic changes instead of video. Envelope contains schema versio
 
 Open a learner from live rows or archives. Reconstruct the frozen test at time t by applying events after the nearest valid checkpoint. Include play/pause, scrub, jump to question, next paste or hidden interval, skip idle, ×1/2/4/8/16 and LIVE to return to latest received data. Keep collecting updates while the viewer is behind. Show the age of the latest data.
 
-Use separate timeline lanes for navigation, selection, editing, paste, hidden/blur, idle and missing data. Provide symbols and text as well as color. Compare first-response delay, dwell time across visits, visible time, hidden time, edits, paste sizes, corrections and input intervals with class medians on the same question revision. Report sample counts. Exclude gaps from known durations. Keep insertion volume separate from typing speed. For example, pasted character share means pasted characters divided by all inserted characters including later deletions. Show unavailable for zero denominator.
+Use one шкала with event markers and shaded hidden and missing intervals, paired with the журнал подій (see Agreed replay screen). Provide symbols and text as well as color. Compare first-response delay, dwell time across visits, visible time, hidden time, edits, paste sizes, corrections and input intervals with class medians on the same question revision. Report sample counts. Exclude gaps from known durations. Keep insertion volume separate from typing speed. For example, pasted character share means pasted characters divided by all inserted characters including later deletions. Show unavailable for zero denominator.
 
 Offer filters for copy → hidden → return → paste, rapid completion, bulk insertion, regular intervals and repeated browser aliases. A second screen, another phone, reading, actual identity and AI authorship are unobservable. No probability of cheating, automatic penalty or student-facing behavioral alert.
 
