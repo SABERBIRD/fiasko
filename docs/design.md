@@ -2,24 +2,38 @@
 
 Decisions agreed with the product owner on clickable mockups in December 2026. Reviews check the interface against this page. Visible UI text is Ukrainian.
 
-Status: screen structure is being reworked in new mockups; the main path, the replay screen and the question blocks are agreed.
+Status: all screens approved on 20 December 2026 (mockup pages «Фіаско: екрани в ретро-дизайні», «Фіаско: блоки питань» and «Фіаско: п’ять екранів»). The code follows this page; where an older mockup differs, this page wins.
 
 ## Teacher navigation
 
 - Three tabs: «Тести», «Класи», «Питання», plus a gear button for «Налаштування».
-- «Тести» is the home page («Мої тести»): the list of tests and an «Іде зараз» card that opens a running class in one tap.
-- The former «Проведення» and «Результати» sections live inside a test: «Запустити» on a test, and results per test with one row per learner.
-- The former «Банк питань» is the «Питання» tab and also opens from «Вибрати з банку» when creating a test.
+- «Тести» has two sub-tabs: «Мої тести» (the list of tests with an «Іде зараз» card that opens a running class in one tap) and «Проведені» (past runs).
+- Results live inside a run: a run row opens its results, a test's «Запустити» opens the launch screen.
+- «Питання» is the bank; it also opens from «Взяти з банку» while editing a test.
 
 ## Main path
 
-Paste questions as text → launch → see grades, in as few steps as possible.
+Add questions → launch → watch the class → see grades, in as few steps as possible.
 
-- New test: name, a text box for questions in the TXT format, a live preview of what was recognised and which line has an error, then «Далі: запуск».
-- Launch: class, minutes, questions per learner and three checkboxes (shuffle, allow going back, show counts after submit). Everything rarer sits in a collapsed «Додатково» block.
-- Live class: a QR code and copy-link button for joining, the list of who joined, «Почати для всіх», then each learner's progress.
-- Results: a table with one row per learner. Opening a learner shows answers, points, the suggested grade and the replay.
-- Learner: pick a name, wait for the start, answer one question per screen with a timer and a saved indicator, receive a receipt.
+## Screens (approved 20 December 2026)
+
+Sign-in is the teacher key only (see [encryption](encryption.md#owners-decision-the-teacher-key-is-the-only-secret-20-december-2026)): no email, password, recovery phrase or account panel, even where an older mockup shows them.
+
+- **Мої тести:** list of tests with «Результати» and «Запустити», «+ Новий тест», the «Іде зараз» card.
+- **Проведені:** past runs, newest first, grouped by day («Сьогодні · п’ятниця, 18 грудня»). Each row: start time, test, class, a short line (submitted, average or time elapsed) and a state tag: «● іде зараз», «перевірити N», «перевірено». Older weeks and months are folded under «▸ Минулий тиждень · N проведень» and «▸ Листопад». Search by test name and a class filter on top.
+- **Новий тест:** the editing block (see Question blocks) in the main column; the side column «додати питання» has «Вставити з буфера», «Взяти з банку», «Підказка для ШІ». After a paste a short plain message (not a terminal) says how many questions were added and how many lack a correct answer; those rows are marked yellow («немає правильної»). Pasting is forgiving (see [exchange](exchange.md)). «Зберегти без запуску», «Далі: запуск» at the bottom of the window.
+- **Запуск:** class, minutes, questions per learner; checkboxes shuffle, allow going back, show counts after submit (on by default). «Додатково» is folded: how long joining stays open, attempts per learner, replay recording, browser observation, text masking against AI. The last used settings are remembered.
+- **Клас:** one screen before and during the test (the separate lobby screen is gone).
+  - Left column, narrow, top to bottom: «час» (elapsed time, start time, shared time, a bar with the extra-time part in `title-4`, «+2 хв усім», «Завершити тест»), the selected learner (question, connection, extra time, «+2 хв», «−2 хв», «Дивитися наживо»), and at the very bottom «вхід для учнів» (QR, «Копіювати посилання», «Копіювати QR-код», «Учні можуть зайти до 09:22», «Ще 10 хв на вхід»). Before the start the time window holds «Почати для всіх».
+  - Right column: the class terminal directly under its title bar. Columns УЧЕНЬ, ПИТАННЯ (bar and n/12), СТАН, CTRL-C, CTRL-V, +ЧАС, ЗВ’ЯЗОК. A new copy or paste count stays highlighted (inverted) for 2 minutes. Clicking a header sorts: name А→Я by default, other columns from more to less, a second click reverses; the sorted header is underlined with ▲/▼. No ticking «seconds ago» column: connection shows «зараз» or the time it was lost.
+  - Under the terminal, its own window «підсумок»: submitted, writing, without connection, and who has not joined yet.
+- **Результати:** one summary window (average grade, submitted, waiting for review, «Перевірити по черзі»), sub-tabs «Учні» and «Питання», a run picker, «Завантажити таблицю», the results terminal (scrolls).
+- **Відповіді учня:** «← Результати», previous/next learner; the learner's answers block (see Question blocks); a side column with points and grade, «як писав» (copy, paste and tab-leave counts, «Відтворити роботу») and the browser observation mark when there is one.
+- **Відтворення:** as in [replay](replay.md). During a running test, opening a learner opens replay in live mode: the «Наживо» button is pressed, data arrives in batches every few seconds and typing plays at the learner's own pace, up to about 10 s behind. The teacher can rewind; «Наживо» jumps back to the end. Questions are shown with the answers block (thin lines, current question highlighted), the event log stays a terminal.
+- **Класи:** list of classes, «+ Створити клас», the class roster (terminal), rename, «Видалити клас», paste a list of names to add. Removing a learner or class keeps old results with the name as it was.
+- **Питання:** topics column («+ Нова тема», load from and save to a file), the bank block (see Question blocks). A deleted topic moves its questions to «Без теми».
+- **Налаштування:** theme (device, light, dark), defaults for new runs (browser observation, text masking with its warning, replay retention days), sign out.
+- **Learner (phone):** pick your name, wait for the start, one question per screen (question blocks), offline notice when the connection drops (answers stay on the phone and go when it returns), receipt with counts when allowed.
 
 ## Replay and browser observations
 
@@ -110,7 +124,7 @@ Terminal:
 
 ### Components
 
-- **Window:** 2 px `outline` border, square corners, hard shadow `5px 5px 0 outline`, title bar with the title on the left and three decorative dots on the right (12 px circles in the title text colour at 55% opacity; not buttons, default cursor, hidden from screen readers).
+- **Window:** 2 px `outline` border, hard shadow `5px 5px 0 outline`. The two top corners are rounded at about a quarter of the title bar height (8 px outside, 6 px on the title bar); bottom corners stay square. Title bar with the title on the left and three decorative dots on the right (11 px circles in the title text colour at 55% opacity; not buttons, default cursor, hidden from screen readers). Buttons, fields and the terminal keep square corners.
 - **Button:** 2 px border, 3 px hard shadow, at least 44 px tall. Primary uses `primary`; secondary uses `window-soft`. Pressed state shifts by the shadow offset and drops the shadow. Visible 3 px focus outline.
 - **Field:** 2 px border on `window`, at least 44 px tall, label above, error text below in the danger colour with the field border changed too.
 - **Answer option:** full-width row inside one bordered list, separated by thin lines, at least 56 px tall, native radio or checkbox; the chosen option gets the `selected` background (see Question blocks).
