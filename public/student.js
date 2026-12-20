@@ -1,0 +1,774 @@
+const link = location.hash.slice(1);
+const storageKey = "fiasko:" + link;
+let token,
+  db,
+  local,
+  view,
+  clock,
+  busy = false,
+  stopped = false,
+  locked = false;
+let segment = crypto.randomUUID(),
+  seq = 0,
+  dirty = false,
+  remaining,
+  editor,
+  network;
+const timer = el("strong"),
+  indicator = el("p");
+indicator.setAttribute("role", "status");
+async function request(route, data) {
+  let res;
+  try {
+    res = await fetch("/api/" + route, {
+      method: "POST",
+      body: JSON.stringify(data),
+      credentials: "omit",
+      signal: AbortSignal.timeout(12000),
+    });
+  } catch {
+    throw Error("Немає зв’язку. Дані ще не отримано.");
+  }
+  const result = await res.json();
+  if (!res.ok) throw Object.assign(Error(result.error), { code: res.status });
+  return result;
+}
+function storageWarning() {
+  if (!storageFailed && local && !stopped) schedule(400);
+  storageFailed = true;
+  status.textContent =
+    "Локальне збереження недоступне. Не закривайте сторінку.";
+}
+function transaction(mode, fn) {
+  return new Promise((resolve, reject) => {
+    const t = db.transaction("drafts", mode);
+    const request = fn(t.objectStore("drafts"));
+    t.oncomplete = () => resolve(request.result);
+    t.onabort = () => reject(t.error);
+  });
+}
+async function persist() {
+  if (!db || !local) return;
+  try {
+    await transaction("readwrite", (store) => store.put(local, token));
+  } catch {
+    storageWarning();
+  }
+}
+function record(kind, payload = {}) {
+  if (!view || !local || locked || stopped) return;
+  local.events.push({
+    seq: ++seq,
+    segment,
+    ms: Math.round(performance.now()),
+    elapsed: Math.max(0, Math.round(now() - (view.started ?? view.now))),
+    q: view.items[local.position].id,
+    kind,
+    ...payload,
+  });
+  if (local.events.length > 10000)
+    local.events = [
+      ...local.events.slice(0, local.chunk?.count ?? 0),
+      { seq: ++seq, segment, ms: Math.round(performance.now()), kind: "gap" },
+    ];
+  local.seq = seq;
+  local.dirty = true;
+  if (storageFailed && !busy && !failures) schedule(400);
+  dirty = true;
+  persist();
+}
+let profileInfo = {};
+function browserProfile({ scope, history }) {
+  try {
+    const prefix = "fiasko-profile:";
+    for (const old of Object.keys(localStorage).filter((k) =>
+      k.startsWith(prefix),
+    )) {
+      if (JSON.parse(localStorage.getItem(old))?.expires <= Date.now())
+        localStorage.removeItem(old);
+    }
+    const key = prefix + scope;
+    let entry = JSON.parse(localStorage.getItem(key));
+    if (!entry || entry.expires <= Date.now()) {
+      const expiry = new Date();
+      if (history) {
+        const day = expiry.getUTCDate();
+        expiry.setUTCDate(1);
+        expiry.setUTCMonth(expiry.getUTCMonth() + 6);
+        const last = new Date(expiry);
+        last.setUTCMonth(last.getUTCMonth() + 1, 0);
+        expiry.setUTCDate(Math.min(day, last.getUTCDate()));
+      } else expiry.setUTCDate(expiry.getUTCDate() + 1);
+      entry = { profile: crypto.randomUUID(), expires: +expiry };
+      localStorage.setItem(key, JSON.stringify(entry));
+    }
+    return { scope, profile: entry.profile };
+  } catch {
+    return {};
+  }
+}
+async function join() {
+  const { roster, name, policy } = await request("join", { link });
+  const names = el("select");
+  names.add(new Option("Оберіть ім’я", ""));
+  for (const s of roster) names.add(new Option(s.label, s.seat));
+  section.replaceChildren(
+    el("h1", name),
+    form(
+      "Підтвердити ім’я",
+      async () => {
+        if (!names.value) throw Error("Виберіть своє ім’я.");
+        if (!confirm("Ви обрали " + names.selectedOptions[0].text + "?"))
+          return;
+        const data = await request("join", { link, seat: names.value });
+        token = data.token;
+        profileInfo = browserProfile(policy);
+        try {
+          localStorage.setItem(storageKey, token);
+        } catch {
+          storageWarning();
+        }
+        await resume();
+      },
+      label("Ваше ім’я", names),
+    ),
+  );
+}
+async function handover() {
+  if (local && !stopped) {
+    await sync();
+    if (local && (dirty || busy || local.intent))
+      throw Error("Спочатку дочекайтеся підтвердження надсилання.");
+  }
+  if (
+    !confirm(
+      "Завершити доступ із цього браузера? Для повернення потрібен учитель. Незбережена робота залишиться окремо.",
+    )
+  )
+    return;
+  stopped = true;
+  await clearImages();
+  try {
+    localStorage.removeItem(storageKey);
+  } catch {
+    throw Error("Не вдалося очистити доступ. Не передавайте пристрій.");
+  }
+  location.reload();
+}
+function exitButton() {
+  return button("Передати пристрій", handover);
+}
+function now() {
+  return view.now + performance.now() - clock;
+}
+function showReceipt(data) {
+  stopped = true;
+  clearImages();
+  clearInterval(remaining);
+  clearInterval(network);
+  const c = data.counts;
+  section.replaceChildren(
+    el("h1", "Роботу прийнято"),
+    el("p", "Квитанція " + data.receipt),
+  );
+  if (data.late)
+    section.append("Час вичерпано. Пізні зміни передано вчителю окремо.");
+  if (c)
+    section.append(
+      el(
+        "p",
+        `Правильні: ${c.correct} · Неправильні: ${c.incorrect} · Пропущені: ${c.blank} · Очікують перевірки: ${c.pending}`,
+      ),
+    );
+  section.append(
+    button("Перевірити повторне відкриття", () => location.reload()),
+    exitButton(),
+  );
+  if (local) {
+    local = {
+      version: 2,
+      delivered: true,
+      expires: Date.now() + 86400000,
+      generation: local.generation,
+      events: local.events,
+      chunk: local.chunk,
+    };
+    persist().then(sendHistory);
+  }
+}
+function tick() {
+  if (stopped || !local) return;
+  const seconds = Math.max(0, Math.ceil((view.deadline - now()) / 1000));
+  timer.textContent =
+    "Залишилося " +
+    Math.floor(seconds / 60) +
+    ":" +
+    String(seconds % 60).padStart(2, "0");
+  if (!seconds && !locked) freeze("timeout");
+}
+function freeze(intent) {
+  if (locked) return;
+  record(intent);
+  local.intent = intent;
+  locked = true;
+  editor.disabled = true;
+  indicator.textContent = "Роботу зафіксовано. Очікуємо підтвердження.";
+  persist();
+  sync();
+}
+function checkpoint() {
+  if (stopped || locked || !local || !editor) return;
+  const snapshot = JSON.stringify(local.draft);
+  if (JSON.stringify(snapshot).length <= 79000) {
+    const input = editor.querySelector("textarea");
+    record("snapshot", {
+      snapshot,
+      state: document.visibilityState,
+      from: input?.selectionStart,
+      to: input?.selectionEnd,
+    });
+  }
+}
+function question() {
+  const index = local.position,
+    q = view.items[index],
+    answer = () => local.draft[q.id];
+  const controls = el("div");
+  function update(value, event) {
+    if (locked) return;
+    local.draft[q.id] = value;
+    record(event.kind, event);
+    indicator.textContent = "Є зміни для надсилання.";
+  }
+  if (q.type === "written") {
+    const input = field(answer(), "textarea");
+    input.rows = 8;
+    input.maxLength = 20000;
+    let hint,
+      composing = false;
+    input.oncompositionstart = () => {
+      composing = true;
+    };
+    input.oncompositionend = () => {
+      composing = false;
+    };
+    input.onpaste = () => {
+      hint = "insertFromPaste";
+      setTimeout(() => {
+        if (hint === "insertFromPaste") hint = null;
+      }, 0);
+    };
+    input.onbeforeinput = (e) => {
+      if (hint !== "insertFromPaste") hint = e.inputType || hint;
+    };
+    input.oninput = (e) => {
+      const value = input.value;
+      if (value === (answer() ?? "")) {
+        hint = null;
+        return;
+      }
+      update(value, {
+        before: (answer() ?? "").length,
+        kind: "edit",
+        ...replacement(answer() ?? "", value),
+        source:
+          hint === "insertFromPaste" || e.inputType === "insertFromPaste"
+            ? "paste"
+            : e.inputType ||
+              hint ||
+              (composing ? "insertCompositionText" : "unknown"),
+      });
+      hint = null;
+    };
+    input.onselect = () =>
+      record("selection", {
+        from: input.selectionStart,
+        to: input.selectionEnd,
+      });
+    controls.append(label("Ваша відповідь", input));
+  } else {
+    for (const o of q.options) {
+      const input = field("", "checkbox");
+      if (q.type === "single") {
+        input.type = "radio";
+        input.name = "answer";
+      }
+      input.checked = !!answer()?.includes(o.id);
+      input.onchange = () =>
+        update(
+          [...controls.querySelectorAll("input")].flatMap((x, i) =>
+            x.checked ? [q.options[i].id] : [],
+          ),
+          { kind: "toggle", option: o.id, checked: input.checked },
+        );
+      controls.append(label(el("span", o.text, studentImage(o)), input));
+    }
+  }
+  const nav = row();
+  function move(to, jump = false) {
+    local.position = to;
+    local.furthest = Math.max(local.furthest, to);
+    record(jump ? "jump" : to > index ? "next" : "previous");
+    question();
+  }
+  if (view.back && index > 0)
+    nav.append(button("Назад", () => move(index - 1)));
+  if (index + 1 < view.items.length)
+    nav.append(button("Далі", () => move(index + 1), true));
+  if (view.back && view.items.length > 1) {
+    const jump = el("select");
+    view.items.forEach((item, i) =>
+      jump.add(new Option(String(i + 1), String(i))),
+    );
+    jump.value = index;
+    jump.onchange = () => move(+jump.value, true);
+    nav.append(label("До питання", jump));
+  }
+  const clear = button("Очистити відповідь", () => {
+    update(q.type === "written" ? "" : [], { kind: "clear" });
+    question();
+  });
+  if (!view.edit && index < local.furthest) {
+    controls
+      .querySelectorAll("input,textarea")
+      .forEach((x) => (x.disabled = true));
+    clear.disabled = true;
+  }
+  editor.replaceChildren(
+    el("p", `Питання ${index + 1} з ${view.items.length}`),
+    el("h2", q.prompt),
+    studentImage(q),
+    controls,
+    clear,
+    nav,
+    button("Здати роботу", () => {
+      if (confirm("Здати роботу остаточно?")) freeze("submit");
+    }),
+  );
+  record("open");
+}
+function display(data, offline = false) {
+  if (stopped) return;
+  if (data.state === "done") return showReceipt(data);
+  if (data.state === "pending" || data.state === "waiting") {
+    section.replaceChildren(
+      el(
+        "h1",
+        data.state === "pending"
+          ? "Очікуємо підтвердження вчителя"
+          : "Очікуємо початку",
+      ),
+      data.label || "",
+      exitButton(),
+    );
+    return;
+  }
+  const extended = view && data.deadline > view.deadline;
+  view = data;
+  loadImages(data.items);
+  clock = performance.now();
+  if (!local) {
+    local = {
+      version: 1,
+      id: data.id,
+      generation: data.generation,
+      revision: data.revision,
+      draft: data.draft,
+      position: data.position,
+      furthest: data.furthest,
+      events: [],
+      intent: null,
+    };
+  }
+  const { draft, ...safe } = data;
+  local.snapshot = safe;
+  local.anchor = Date.now();
+  if (!editor) {
+    editor = el("fieldset");
+    section.replaceChildren(
+      row(el("h1", data.label), timer),
+      indicator,
+      imageStatus,
+      editor,
+      button("Синхронізувати", sync),
+      exitButton(),
+    );
+    locked = !!local.intent;
+    editor.disabled = locked;
+    record(offline ? "resume" : "start");
+    record("visibility", { state: document.visibilityState });
+    checkpoint();
+    question();
+    remaining = setInterval(tick, 250);
+    const sampling = setInterval(
+      () => (stopped ? clearInterval(sampling) : checkpoint()),
+      60000,
+    );
+  }
+  if (extended && !locked) record("extension", { deadline: data.deadline });
+  if (!offline && local.intent === "timeout" && data.deadline > now()) {
+    local.intent = null;
+    locked = false;
+    editor.disabled = false;
+    record("extension");
+  }
+  tick();
+}
+let failures = 0,
+  followUp = false,
+  historyBusy = false,
+  storageFailed = false;
+function schedule(delay) {
+  clearTimeout(network);
+  if (!stopped) network = setTimeout(sync, delay);
+}
+function snapshot() {
+  return {
+    version: 2,
+    batch: crypto.randomUUID(),
+    generation: local.generation,
+    revision: local.revision,
+    position: local.position,
+    furthest: local.furthest,
+    draft: structuredClone(local.draft),
+    submit: local.intent === "submit",
+    seq: local.seq ?? 0,
+  };
+}
+async function sendHistory() {
+  if (historyBusy || !local) return;
+  if (local.delivered && local.expires <= Date.now()) {
+    if (db)
+      await transaction("readwrite", (s) => s.delete(token)).catch(
+        storageWarning,
+      );
+    return;
+  }
+  historyBusy = true;
+  try {
+    while (local?.events.length) {
+      if (!local.chunk) {
+        let size = 0,
+          count = 0;
+        for (const e of local.events) {
+          const length = JSON.stringify(e).length;
+          if (size + length > 80000 || count === 200) break;
+          size += length;
+          count++;
+        }
+        if (!count) {
+          local.events[0] = { seq: local.events[0].seq, kind: "gap" };
+          continue;
+        }
+        local.chunk = { batch: crypto.randomUUID(), count };
+        await persist();
+      }
+      const { count, batch } = local.chunk;
+      const res = await request("attempt", {
+        token,
+        history: true,
+        generation: local.generation,
+        batch,
+        events: local.events.slice(0, count),
+      });
+      if (res.batch !== batch) return;
+      local.events.splice(0, count);
+      local.chunk = null;
+      await persist();
+    }
+    if (local?.delivered && db)
+      await transaction("readwrite", (s) => s.delete(token));
+  } catch {
+    if (local?.delivered && stopped) setTimeout(sendHistory, 30000);
+  } finally {
+    historyBusy = false;
+  }
+}
+async function sync() {
+  if (stopped) return;
+  if (busy) {
+    followUp = true;
+    return;
+  }
+  busy = true;
+  clearTimeout(network);
+  try {
+    if (local && !local.pending && (dirty || local.intent)) {
+      local.pending = snapshot();
+      await persist();
+    }
+    const sent = local?.pending;
+    let data = await request("attempt", {
+      token,
+      ...profileInfo,
+      ...(sent ?? { heartbeat: !!view }),
+    });
+    if (stopped) return;
+    if (data.state !== "pending") profileInfo = {};
+    if (data.state === "done") {
+      locked = true;
+      if (editor) editor.disabled = true;
+      if (
+        local &&
+        JSON.stringify(local.draft) !== JSON.stringify(sent?.draft)
+      ) {
+        data = await request("attempt", { token, ...snapshot() });
+      }
+      showReceipt(data);
+      return;
+    }
+    if (local && data.state === "active") {
+      if (
+        data.id !== local.id ||
+        data.generation !== local.generation ||
+        (sent
+          ? data.ack?.batch !== sent.batch ||
+            data.ack.revision !== data.revision
+          : data.revision !== local.revision)
+      )
+        throw Object.assign(
+          Error("Інша версія роботи. Зверніться до вчителя."),
+          { code: 409 },
+        );
+      if (sent) {
+        local.revision = data.ack.revision;
+        local.pending = null;
+        dirty = (local.seq ?? 0) > sent.seq;
+        if (local.intent === "submit") followUp = true;
+      }
+      if (!data.items) data = { ...view, ...data };
+    }
+    failures = 0;
+    display(data);
+    if (local) {
+      local.dirty = dirty;
+      await persist();
+      sendHistory();
+    }
+    indicator.textContent = locked
+      ? "Очікуємо підтвердження."
+      : dirty
+        ? "Є зміни для надсилання."
+        : "Збережено на сервері.";
+  } catch (e) {
+    failures++;
+    indicator.textContent = "Надсилання не підтверджено. " + e.message;
+    if (!editor) section.replaceChildren(indicator, exitButton());
+    if (e.code === 403 || e.code === 409) {
+      if (
+        local?.pending &&
+        JSON.stringify(local.pending.draft) !== JSON.stringify(local.draft)
+      ) {
+        // Preserve edits made while a now-revoked batch was in flight.
+        await request("attempt", { token, ...snapshot() }).catch(() => {});
+      }
+      stopped = true;
+      await clearImages();
+      if (editor) editor.disabled = true;
+      indicator.textContent = e.message + " Зміни не підтверджено.";
+    }
+  } finally {
+    busy = false;
+    const delay = failures
+      ? Math.min(60000, 1000 * 2 ** Math.min(failures - 1, 6))
+      : editor
+        ? 15000
+        : 5000;
+    schedule(followUp ? 0 : delay);
+    followUp = false;
+  }
+}
+async function startWriter() {
+  if (db)
+    try {
+      local = await transaction("readonly", (s) => s.get(token));
+    } catch {
+      storageWarning();
+    }
+  section.replaceChildren(indicator);
+  if (local?.delivered) {
+    await sendHistory();
+    if (local.events.length && local.expires > Date.now()) {
+      const receipt = await request("attempt", { token }).catch(() => null);
+      if (receipt?.state === "done") {
+        showReceipt(receipt);
+        return;
+      }
+    }
+    local = null;
+  }
+  if (local) {
+    dirty = local.dirty ?? true;
+    seq = local.seq || 0;
+    if (local.snapshot) {
+      const restored = {
+        ...local.snapshot,
+        now: local.snapshot.now + Math.max(0, Date.now() - local.anchor),
+      };
+      display(restored, true);
+      indicator.textContent = "Локальна копія. Очікуємо з’єднання.";
+    }
+  }
+  await sync();
+}
+async function resume() {
+  if (!navigator.locks) return startWriter();
+  navigator.locks
+    .request("fiasko-writer-" + token, { ifAvailable: true }, async (lock) => {
+      if (!lock) {
+        section.replaceChildren(
+          el("p", "Роботу відкрито в іншій вкладці."),
+          button("Спробувати знову", resume),
+        );
+        return;
+      }
+      await startWriter();
+      await new Promise((resolve) =>
+        window.addEventListener("pagehide", resolve, { once: true }),
+      );
+    })
+    .catch(storageWarning);
+}
+async function init() {
+  if ("serviceWorker" in navigator)
+    navigator.serviceWorker
+      .register("/offline.js", { scope: "/join" })
+      .catch(() => {
+        status.textContent = "Офлайн-перезавантаження недоступне.";
+      });
+  else status.textContent = "Офлайн-перезавантаження недоступне.";
+  try {
+    token = localStorage.getItem(storageKey);
+  } catch {
+    storageWarning();
+  }
+  try {
+    db = await new Promise((resolve, reject) => {
+      const req = indexedDB.open("fiasko-classroom", 1);
+      req.onupgradeneeded = () => req.result.createObjectStore("drafts");
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  } catch {
+    storageWarning();
+  }
+  section.append(
+    el("h1", "Участь у тесті"),
+    el(
+      "p",
+      "Учитель бачить відповіді та перебіг роботи, зокрема редагування, вставлення тексту й час, коли сторінка тесту була прихована. Для порівняння входів використовується випадковий код браузера.",
+    ),
+    el(
+      "details",
+      el("summary", "Докладніше про дані"),
+      el(
+        "p",
+        "Школа й учитель використовують ці дані для перевірки роботи. Учитель бачить поточну чернетку, а в журналі можуть залишитися видалені фрагменти. Чернетка також зберігається у браузері до підтвердження. Журнал і окремі чернетки зберігаються до 30 днів. За погодженням зі школою вчитель може порівнювати входи між проведеннями до шести місяців. Код не підтверджує особу. Строки зберігання результатів визначає школа. Для доступу, виправлення чи видалення даних зверніться до вчителя або адміністрації школи.",
+      ),
+    ),
+    token
+      ? row(button("Повернутися до роботи", resume, true), exitButton())
+      : button("Перейти до списку", join, true),
+  );
+}
+document.addEventListener("visibilitychange", () => {
+  record("visibility", { state: document.visibilityState });
+  if (token && editor) sync();
+});
+for (const kind of ["focus", "blur", "online", "offline"])
+  window.addEventListener(kind, () => {
+    record(kind);
+    if ((kind === "online" || kind === "focus") && editor) sync();
+  });
+document.addEventListener("copy", (e) => {
+  if (
+    !editor?.contains(e.target) &&
+    !editor?.contains(getSelection()?.anchorNode)
+  )
+    return;
+  const input = e.target;
+  record("copy", {
+    length:
+      input.tagName === "TEXTAREA"
+        ? input.selectionEnd - input.selectionStart
+        : getSelection()?.toString().length || 0,
+  });
+});
+let scrollTime = 0;
+window.addEventListener("scroll", () => {
+  if (performance.now() - scrollTime > 1000) {
+    record("scroll", { y: scrollY });
+    scrollTime = performance.now();
+  }
+});
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted) location.reload();
+});
+init();
+
+const imageStatus = el("small"),
+  imageURLs = new Map();
+imageStatus.setAttribute("role", "status");
+let fetchingImages = false;
+function studentImage(x) {
+  if (!x.media) return "";
+  const img = el("img");
+  img.alt = x.alt;
+  img.dataset.media = x.media;
+  if (imageURLs.has(x.media)) img.src = imageURLs.get(x.media);
+  return img;
+}
+async function clearImages() {
+  for (const url of imageURLs.values()) URL.revokeObjectURL(url);
+  imageURLs.clear();
+  const prefix = "image:" + token + ":";
+  if (db)
+    await transaction("readwrite", (s) =>
+      s.delete(IDBKeyRange.bound(prefix, prefix + "~")),
+    ).catch(storageWarning);
+}
+async function loadImages(items) {
+  if (fetchingImages) return;
+  const ids = new Set(
+    items.flatMap((q) => [q, ...q.options].map((x) => x.media).filter(Boolean)),
+  );
+  if (!ids.size || ids.size === imageURLs.size) return;
+  fetchingImages = true;
+  imageStatus.textContent = "Завантажуємо зображення…";
+  for (const id of ids) {
+    if (stopped) break;
+    if (imageURLs.has(id)) continue;
+    const key = "image:" + token + ":" + id;
+    try {
+      let blob =
+        db &&
+        (await transaction("readonly", (s) => s.get(key)).catch(() => null));
+      if (!blob) {
+        const res = await fetch("/api/attempt", {
+          method: "POST",
+          credentials: "omit",
+          body: JSON.stringify({ token, media: id }),
+        });
+        if (!res.ok || res.headers.get("Content-Type") !== "image/png")
+          continue;
+        blob = await res.blob();
+        if (db && !stopped)
+          await transaction("readwrite", (s) => s.put(blob, key)).catch(
+            storageWarning,
+          );
+      }
+      if (stopped) break;
+      const url = URL.createObjectURL(blob);
+      imageURLs.set(id, url);
+      for (const img of document.querySelectorAll("img[data-media]"))
+        if (img.dataset.media === id) img.src = url;
+    } catch {
+      /* Retry missing images on the next sync. */
+    }
+  }
+  imageStatus.textContent =
+    imageURLs.size === ids.size
+      ? ""
+      : "Частина зображень недоступна. Перевірте зв’язок і синхронізуйте.";
+  fetchingImages = false;
+}

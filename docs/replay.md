@@ -34,3 +34,17 @@ Use separate timeline lanes for navigation, selection, editing, paste, hidden/bl
 Offer filters for copy → hidden → return → paste, rapid completion, bulk insertion, regular intervals and repeated browser aliases. A second screen, another phone, reading, actual identity and AI authorship are unobservable. No probability of cheating, automatic penalty or student-facing behavioral alert.
 
 References: [visibility](https://developer.mozilla.org/en-US/docs/Web/API/Page_Visibility_API), [input limitations](https://developer.mozilla.org/en-US/docs/Web/API/Element/beforeinput_event), [paste](https://developer.mozilla.org/en-US/docs/Web/API/Element/paste_event).
+
+## Local implementation (0.6)
+
+The viewer opens at the latest received state. It polls every ten seconds even while paused. НАЖИВО jumps to the newest retained state. A page refresh in the student browser starts a new clock segment. The server clamps reported elapsed times to receipt time and preserves sequence order. Older journals without run-relative timestamps use a segment offset estimated from the first batch arrival.
+
+The viewer indexes immutable state checkpoints at snapshots, every 100 events or after 60 seconds of event time. A binary search finds the checkpoint preceding the requested event. The controls can step through events that share a timestamp. Timeline lanes group nearby markers into 60 time buckets. The event buttons remain available for individual changes. Idle skipping advances across pauses longer than five seconds.
+
+Student diagnostics include bounded draft snapshots at opening and approximately once per minute while editing. Large drafts beyond the 79,000 serialized character diagnostic budget skip that snapshot. Answer delivery remains independent. Reloads, writer changes, missing sequences and invalid edit offsets can leave unknown intervals. The viewer stops applying relative edits until a validated snapshot restores state. If the latest acknowledged draft differs, a marked gap precedes the server snapshot. A missing or expired journal cannot be reconstructed from the result alone.
+
+### Comparisons and filters
+
+Comparisons use current attempts in the same frozen run, grouped by question ID. This fixes the question revision across the sample. Each row shows the selected learner's metric, the median across available learner values and the sample size. Refresh comparison data with Оновити порівняння. Dwell time sums observed visits up to the last event. First-response delay uses accumulated known time on that item before the first edit or option toggle. Visibility and focus remain separate. Input intervals are measured within a visit. Replacement offsets and insertion sizes count UTF-16 code units. Deletions, replacements that remove text and clears count as corrections. A zero insertion denominator has no pasted share.
+
+The filters surface a copy followed by hiding, return and paste, completion in under ten seconds per assigned item on average without a known gap, insertion of at least 50 units in one edit, four consecutive positive input intervals with a spread of at most 50 ms, or reuse of a run-local browser alias. These are exploratory defaults. An insertion alone never establishes a paste. Discuss context with the learner.

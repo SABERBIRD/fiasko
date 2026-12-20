@@ -1,0 +1,15 @@
+{
+  "name": "fiasko",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "dev": "node dev.js",
+    "build": "node build.js"
+  },
+  "devDependencies": {
+    "miniflare": "^4.20260730.0",
+    "playwright-core": "^1.66.1",
+    "prettier": "^3.10.3"
+  }
+}

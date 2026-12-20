@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-All milestones are planned. Version numbers describe target increments. No release dates are implied.
+0.1 through 0.7 are implemented and verified locally. Version numbers describe target increments. No release dates are implied.
 
 | Target | Work | Exit demonstration |
 |---|---|---|

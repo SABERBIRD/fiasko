@@ -1,0 +1,85 @@
+import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+mkdirSync("dist", { recursive: true });
+const assets = {};
+for (const [path, file, mime] of [
+  ["/", "index.html", "text/html"],
+  ["/app.js", "app.js", "text/javascript"],
+  ["/style.css", "style.css", "text/css"],
+]) {
+  assets[path] = [mime, readFileSync("public/" + file, "utf8")];
+}
+assets["/selection.js"] = [
+  "text/javascript",
+  readFileSync("selection.js", "utf8"),
+];
+const prompts = readFileSync("docs/exchange.md", "utf8")
+  .split("\n")
+  .filter((l) => l.startsWith("> "))
+  .map((l) => l.slice(2));
+assets["/app.js"][1] +=
+  "\nconst instructions=" +
+  JSON.stringify(prompts) +
+  ";\n" +
+  readFileSync("public/author.js", "utf8");
+assets["/join"] = [
+  "text/html",
+  assets["/"][1]
+    .replace("/app.js", "/student.js")
+    .replace("Кабінет учителя", "Тест"),
+];
+assets["/student.js"] = [
+  "text/javascript",
+  readFileSync("public/app.js", "utf8").split("async function api(")[0] +
+    readFileSync("attempt.js", "utf8") +
+    readFileSync("public/student.js", "utf8"),
+];
+assets["/app.js"][1] += "\n" + readFileSync("public/runs.js", "utf8");
+assets["/app.js"][1] +=
+  "\n" +
+  [
+    "attempt.js",
+    "metrics.js",
+    "public/dashboard.js",
+    "replay.js",
+    "public/replay.js",
+  ]
+    .map((f) => readFileSync(f, "utf8"))
+    .join("\n");
+assets["/app.js"][1] += "\n" + readFileSync("public/images.js", "utf8");
+const shellVersion = createHash("sha256")
+  .update(JSON.stringify(assets))
+  .digest("hex")
+  .slice(0, 16);
+assets["/offline.js"] = [
+  "text/javascript",
+  readFileSync("public/offline.js", "utf8").replace(
+    "__VERSION__",
+    shellVersion,
+  ),
+];
+writeFileSync(
+  "dist/worker.mjs",
+  "const assets=" +
+    JSON.stringify(assets) +
+    ";\n" +
+    [
+      "selection.js",
+      "exchange.js",
+      "authoring.js",
+      "media.js",
+      "attempt.js",
+      "classroom.js",
+      "delivery.js",
+      "privacy.js",
+      "metrics.js",
+      "dashboard.js",
+      "replay.js",
+      "replay-api.js",
+      "worker.js",
+    ]
+      .map((f) =>
+        readFileSync(f, "utf8").replaceAll("export function ", "function "),
+      )
+      .join("\n"),
+);

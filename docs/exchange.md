@@ -52,3 +52,19 @@ Fill teacher parameters, concatenate the selected instruction and the common suf
 ## Exports
 
 Allow copying prompts only, prompts with options, teacher keys explicitly included, or the exact ordered variant received by a learner without their identity or answers. Support TXT and lossless JSON for the bank and selected questions. Default external-AI copy excludes keys, learner work and identifiers. Teacher-only results CSV must escape delimiters, quotes, newlines and spreadsheet formulas.
+
+## Local 0.2 behavior
+
+TXT without a folder starts in Без категорії. A bare @ clears inherited tags. The preview reports source lines and allows corrections in the original text. Changing the source or bulk fields invalidates the preview. Duplicate checks normalize Unicode, case and whitespace and ignore option order. Matching questions remain selectable. JSON preserves multiline content, option IDs and keys. TXT uses fresh positional option IDs. Use JSON for folder names containing a slash, tags containing commas, multiline values or weights requiring exponential notation.
+
+The build reads the two quoted instructions and shared suffix above directly into the teacher UI. Clipboard failure leaves the text selected for manual copying. Ordered preview copies omit keys. Actual learner variants and results exports depend on later classroom and dashboard milestones.
+
+## Results CSV (0.5)
+
+Результати exports the selected run as UTF-8 CSV with a byte order mark, comma separators and CRLF records. Every field is quoted with embedded quotes doubled. Potential spreadsheet formula prefixes are neutralized with a leading apostrophe. Rows include the learner, state, attempt number, counts, earned and possible points, assessed weight, percentage, scale, recommendation and optional teacher grade. Active attempts have empty score columns. The file contains personal results. Keep it in teacher-controlled storage. Answer content, keys, browser codes and tokens are excluded.
+
+## JSON v2 with images
+
+Text-only selections keep the v1 JSON and TXT formats. For illustrated selections use JSON with numeric version 2, the questions array and an assets object. Add media and alt strings to each illustrated prompt or option. The media value is the lowercase SHA-256 hex digest of the UTF-8 bytes of the canonical padded Base64 string. The matching assets entry maps that digest to the string without a data URL prefix. Repeated uses share one entry and may have different descriptions. External URLs are unsupported.
+
+Use the editor to prepare PNGs. The server checks the digest, PNG signature, chunk checksums and scanline bounds. It accepts non-interlaced 8-bit RGB or RGBA up to 1600 × 1600 and 256 KiB per file. Preview validates before confirmation. Only referenced images from confirmed rows are stored. Split large imports into batches of at most 64 images, 1,800,000 UTF-8 bytes of normalized record data and 8,388,608 UTF-16 units per request including JSON escaping. The exporter leaves room for request overhead. Clipboard text includes descriptions in brackets. TXT download is unavailable for illustrated selections.

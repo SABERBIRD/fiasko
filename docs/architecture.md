@@ -45,3 +45,49 @@ Student responses never carry grading keys or other attempts. Protect every reco
 30 students × 6 classes × 45 minutes × 4 syncs/minute = 32,400 student calls/day plus 1,620 teacher polls at 10 seconds. At 2,000 events × 60 bytes × 180 learners, raw journals are about 21.6 MB/day before indexes and snapshots. At this rate 30 days exceed a single 500 MB free D1 database. Measure storage, compact or shorten retention, or partition archives before the limit. Do not promise a free month of detailed history without measurement.
 
 Prefer one append per changed batch and compact checkpoints over per-event rows. Count index updates, summary writes, cleanup and retries. Three billed rows per interval already use 97,200 writes/day. Budget reads with indexed deltas. Test heartbeats separately and avoid writing redundant full drafts. Reserve capacity for final answers, reduce optional history first and report gaps. Verify current [Worker limits](https://developers.cloudflare.com/workers/platform/limits/), [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) and [database limits](https://developers.cloudflare.com/d1/platform/limits/) before deployment.
+
+## Foundation storage
+
+Migration 0001 seeds the pilot owner without credentials. The Worker limits sign-in to ten attempts per minute per hashed connecting IP. Session tokens are random and stored only as digests. The public shell contains no teacher records. All record routes use the teacher session and return non-cacheable responses.
+
+D1 stores one versioned JSON aggregate per class or question. Student IDs survive spelling changes. Archive flags preserve records. Folder paths and tag names are embedded in each question. PUT and DELETE require the current revision. A single conditional UPDATE checks the full owner-scoped selection before changing weights. The teacher UI filters the complete active bank locally and clears selection when filters change. Creation dates use UTC. The foundation caps each roster at 500 entries and ordinary write bodies at 250,000 JavaScript string units. Question POST and PUT requests allow 8,388,608 units including encoded images. Each normalized question is limited to 250,000 units.
+
+## Authoring storage and selection
+
+Migration 0002 adds the owner-scoped authoring table and index without modifying foundation records. Apply only 0002 when upgrading from 0.1. Teacher endpoints under /api/teacher include questions/preview and questions/import for exchange, tests for revision-checked templates and snapshots for creation, listing and retrieval. The Worker validates all selected questions before one atomic insert with fresh question IDs.
+
+Snapshots are append-only through the API. POST accepts a template ID and revision. The Worker resolves active owner questions again, freezes the template and candidate content, then stores 30 ordered assignments with effective weights and option IDs in a version 1 document. The teacher can reopen these previews. Classroom roster binding and student-safe projections belong to 0.3. Never serve the teacher snapshot to a student.
+
+Each fixed pool references explicit IDs. Dynamic filters intersect type, folder prefix and tags. Explicit inclusion bypasses the filters and exclusion wins. Required items consume quota before matching. Each remaining slot takes a free question or finds an augmenting path through earlier assignments. Random selection shuffles candidates independently of question and option presentation order. Quotas are exact per variant. Frequency across different variants is random. The UI warns about possible unequal weights.
+
+Pilot bounds are 50 pools, 200 drawn questions per variant and a snapshot smaller than 1,900,000 UTF-8 bytes. The foundation request size limit also applies to imports. Split larger imports into smaller sets.
+
+## Classroom
+
+[Classroom contracts](classroom.md) document migrations 0003 and 0004, admission, frozen assignments, authorized transitions, local storage and polling intervals. The delivery protocol and capacity estimates above describe the target synchronization design. Measure the actual workload before a pilot.
+
+### Durable delivery
+
+Migration 0004 adds deliveries and privacy, conflict identifiers and decisions, journal sequence tracking and retention indexes. A version 2 client sends a stable batch ID plus generation, expected revision, full draft, navigation and submission intent. D1 batches the conditional answer update and acknowledgment insert atomically. Identical retries receive the original acknowledgment with current state. Different content under the same ID is rejected. Server receipts survive history cleanup as part of the result. Former credentials cannot read a projection.
+
+Diagnostics travel separately in chunks of up to 200 events and 80,000 serialized string units with independent IDs. A failed chunk remains queued. Unknown metadata is stripped. Invalid sequence entries produce gap markers. A backlog beyond 10,000 events keeps the in-flight chunk and records a gap. This affects replay only. The teacher dashboard uses the delta endpoint below.
+
+### Teacher dashboard (0.5)
+
+Migration 0005 adds scale and grade fields, the activity index, profile settings and dated observations. Apply the whole SQL migration including trigger bodies. Activity holds one row per attempt. Inserts and updates allocate an increasing SQLite cursor even when timestamps coincide. Only contact updates advance the separate receipt counter. Journal, profile and review changes refresh the row without announcing another answer receipt.
+
+GET /api/teacher/runs/{id}/changes?after=0 returns run metadata, frozen roster, server time and attempt summaries. Subsequent requests supply the last cursor. Each response coalesces activity per attempt and omits drafts, keys and credential digests. Run revision changes cause a fresh initial request. The teacher fetches a selected attempt for review. The dashboard polls every ten seconds. A failed poll or a delay over 22 seconds marks the view stale. Freshness is based on server receipt time. Pulses last 600 ms and respect reduced motion.
+
+The server still reads changed assignments and journal summaries to calculate metrics. Measure trigger writes, query costs and Worker CPU with the synthetic workload before relying on free-tier capacity.
+
+### Replay (0.6)
+
+GET /api/teacher/runs/{id}/replay?attempt={attemptId} checks the teacher session and run owner. The attempt must belong to that run. The response contains the frozen question and option order without keys, normalized retained events, server time, receipt age inputs and a cursor. A cursor match avoids retransmitting events. When the activity cursor or retained batch count changes, the viewer rebuilds the timeline from the retained journal. The endpoint applies the retention cutoff even before scheduled cleanup.
+
+The compare=1 query pages through current attempts in groups of five and returns numerical summaries and descriptive filter flags. No peer text is sent in comparison responses. The viewer builds its checkpoint index in memory. No new D1 migration or independent replay archive is needed. Measure long-session journal reads, response sizes and Worker CPU before a classroom pilot.
+
+### Media (0.7)
+
+Migration 0006 stores immutable PNG bytes under an owner and content ID. Question writes and confirmed imports batch image inserts with the record changes. Bank revisions, prepared variants, runs and replay keep references and per-use descriptions. Keep old objects for historical views. There is no automatic collection of unused files. Include image space and one extra request per distinct assigned image per learner in pilot measurements.
+
+Teacher image reads require a session for the owning account. Student reads use POST /api/attempt with the writer token and an image ID in the active frozen assignment. Responses are private and marked no-store. The learner preloads assigned images into IndexedDB under separate writer-specific keys, presents blob URLs and retries missing files during sync. The service worker caches only the shell. Offline display depends on successful initial loading and available storage. The browser attempts to remove the image entries on receipt, handover or observed writer conflict. A disconnected browser cannot be cleared remotely.

@@ -31,3 +31,17 @@ Match the text to enabled features. Explain live access, deleted drafts visible 
 Default proposal: detailed edits expire after 30 days. Cross-run browser links are optional and off until configured. If enabled, expire each observation after at most six months and rotate stale identifiers. Remove indirect join keys from other logs too. Set separate retention for results and class rosters with the school. Provide export, correction and deletion paths. Purge local drafts after confirmed delivery and the recovery window. No GPS, camera, microphone, hardware fingerprint, third-party tracking, unrelated clipboard reads or keystrokes outside the answer editor. Avoid logging request bodies and identifying URLs.
 
 References: [Ukrainian data protection law, especially Articles 2, 6, 11 and 12](https://zakon.rada.gov.ua/laws/show/2297-17#Text), [MDN on browser storage](https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage).
+
+## Retention and deletion in 0.4
+
+The default history window is 30 days. A teacher can shorten it to 1–30 days in Налаштування. Saving runs immediate cleanup for that owner. A scheduled Worker invocation applies all owners' windows. Journal entries, separate conflict drafts and batch acknowledgments expire by server arrival. Cleanup removes writer and transfer credentials for expired completed or closed attempts. The student shell cache contains no API responses. After confirmation the browser removes the draft and attempts to send remaining diagnostics. Pending diagnostics have a one-day retry window and are cleared on successful delivery or expiry check when resumed. Browser storage on an offline device cannot be remotely erased.
+
+Results and class rosters are separate from replay history. Explicit learner deletion requires closed runs. It removes class and frozen roster entries, attempts, events, conflicts, acknowledgment records, former credentials and related action records for that learner within the teacher's class. This is irreversible. Set result and roster policies with the school before using real data. Cross-run profile observations default to off.
+
+## Dashboard observations (0.5)
+
+The student client creates a random browser code after disclosure and name confirmation. By default its scope is one run. The server derives a run-local alias and stores at most one dated observation per admitted writer generation. Missing storage leaves the browser unknown. Pending applicants receive no history. A handover preserves the browser code independently of the attempt credential.
+
+After school approval, a teacher can enable a separate owner-scoped history in Налаштування. Only subsequent admissions with that scope contribute. Disabling the setting clears cross-run associations and shared labels and rotates the scope on reactivation. The history endpoint filters by a rolling six-calendar-month cutoff. Scheduled cleanup removes expired observations and learner deletion cascades through attempts. Expired client codes are pruned on the next admission.
+
+The dashboard shows contact intervals within a run. Optional history shows admission through the last retained delivery, grouped by learner and alias. A short retention window can shorten the observable interval. Overlap is descriptive and never affects access or scoring. The shared-computer label is a teacher annotation. Browser data can be reset or shared.
