@@ -20,6 +20,7 @@ test("Deploy twice, preserve data and reject an unrelated Worker", async (t) => 
   }
   let worker,
     database,
+    bucket,
     uploads = 0;
   t.mock.method(globalThis, "fetch", async (url, init) => {
     const { pathname, hostname } = new URL(url);
@@ -44,6 +45,13 @@ test("Deploy twice, preserve data and reject an unrelated Worker", async (t) => 
           return ok(database);
         }
         return ok(database ? [database] : []);
+      case "/r2/buckets":
+        if (init.method === "POST") {
+          assert.equal(bucket, undefined);
+          bucket = JSON.parse(init.body);
+          return ok(bucket);
+        }
+        return ok({ buckets: bucket ? [bucket] : [] });
       case "/d1/database/fixture/query": {
         const { sql } = JSON.parse(init.body);
         const results = sql.startsWith("SELECT")
@@ -56,7 +64,20 @@ test("Deploy twice, preserve data and reject an unrelated Worker", async (t) => 
         assert.equal(meta.bindings[0].id, database.uuid);
         assert.equal(meta.bindings[1].type, "secret_text");
         assert.ok(init.body.get(meta.main_module).size > 0);
-        worker = { id: "fiasko", tags: meta.tags };
+        assert.deepEqual(
+          meta.bindings.slice(2).map((b) => b.name),
+          ["ROOMS", "FILES"],
+        );
+        assert.equal(meta.bindings[3].bucket_name, bucket.name);
+        // The room class is created once; later uploads carry no migration.
+        if (worker?.migration_tag) assert.equal(meta.migrations, undefined);
+        else
+          assert.deepEqual(meta.migrations.new_sqlite_classes, ["ClassRoom"]);
+        worker = {
+          id: "fiasko",
+          tags: meta.tags,
+          migration_tag: meta.migrations?.new_tag ?? worker?.migration_tag,
+        };
         uploads++;
         return ok({});
       }
@@ -72,7 +93,7 @@ test("Deploy twice, preserve data and reject an unrelated Worker", async (t) => 
   await import("./scripts/deploy.js?second");
   assert.equal(
     db.prepare("SELECT count(*) AS n FROM fiasko_migrations").get().n,
-    9,
+    10,
   );
   assert.equal(db.prepare("SELECT count(*) AS n FROM owners").get().n, 2);
   worker.tags = [];

@@ -1,13 +1,14 @@
 // Replay data for one attempt: the plan, the sealed answers and the sealed
 // history batches. The teacher's browser opens and replays them (replay.js).
-async function replayRoute(sql, owner, id, params, now) {
+// Runs inside the class room; days is the teacher's retention period from D1.
+async function replayRoute(sql, owner, id, params, now, days = 30) {
   const run = await sql(
-    `SELECT r.started,coalesce(p.days,30) AS days FROM runs r LEFT JOIN privacy p ON p.owner=r.owner WHERE r.owner=? AND r.id=?`,
+    "SELECT started FROM runs WHERE owner=? AND id=?",
     owner,
     id,
   ).first();
   requireValue(run, "Проведення недоступне.", 404);
-  const since = now - run.days * 86400000;
+  const since = now - days * 86400000;
   const attempt = params.get("attempt");
   requireValue(typeof attempt === "string" && attempt);
   const after = Number(params.get("after") ?? 0);

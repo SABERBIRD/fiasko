@@ -3,23 +3,26 @@
 // picture from any offset after a broken connection and show the part it has.
 const mediaId = /^[A-Za-z0-9_-]{16,64}$/;
 const mediaLimit = 262144;
-async function storeMedia(sql, owner, id, req, now) {
+// files is the R2 bucket; sql lists pictures in D1 so the owner's total stays
+// visible. Object key: media/<owner>/<id>.
+async function storeMedia(files, sql, owner, id, req, now) {
   requireValue(mediaId.test(id), "Невірне посилання на зображення.");
   const bytes = new Uint8Array(await req.arrayBuffer());
   requireValue(
     bytes.length >= 32 && bytes.length <= mediaLimit,
     "Зображення завелике.",
   );
-  await sql(
-    "INSERT OR IGNORE INTO media(owner,id,bytes,created) VALUES(?,?,?,?)",
+  const added = await sql(
+    "INSERT OR IGNORE INTO media(owner,id,size,created) VALUES(?,?,?,?)",
     owner,
     id,
-    bytes,
+    bytes.length,
     now,
   ).run();
+  if (added.meta.changes) await files.put("media/" + owner + "/" + id, bytes);
   return reply({}, 201);
 }
-async function mediaResponse(sql, owner, id, from = 0) {
+async function mediaResponse(files, owner, id, from = 0) {
   requireValue(
     typeof id === "string" &&
       mediaId.test(id) &&
@@ -28,20 +31,27 @@ async function mediaResponse(sql, owner, id, from = 0) {
     "Зображення недоступне.",
     404,
   );
-  const row = await sql(
-    "SELECT bytes FROM media WHERE owner=? AND id=?",
-    owner,
-    id,
-  ).first();
-  requireValue(row, "Зображення недоступне.", 404);
-  const all = new Uint8Array(row.bytes);
-  return new Response(all.subarray(Math.min(from, all.length)), {
-    headers: {
-      "Content-Type": "application/octet-stream",
-      "X-Total-Length": String(all.length),
-      "X-Content-Type-Options": "nosniff",
-      "Cache-Control": "private, no-store",
-      ...robots,
-    },
-  });
+  const key = "media/" + owner + "/" + id;
+  // A learner's page continues a broken download from the byte it has.
+  let object = await files
+    .get(key, from ? { range: { offset: from } } : undefined)
+    .catch(() => null);
+  if (!object && from) {
+    const head = await files.head(key);
+    requireValue(head, "Зображення недоступне.", 404);
+    return new Response(new Uint8Array(0), {
+      headers: mediaHeaders(head.size),
+    });
+  }
+  requireValue(object, "Зображення недоступне.", 404);
+  return new Response(object.body, { headers: mediaHeaders(object.size) });
+}
+function mediaHeaders(total) {
+  return {
+    "Content-Type": "application/octet-stream",
+    "X-Total-Length": String(total),
+    "X-Content-Type-Options": "nosniff",
+    "Cache-Control": "private, no-store",
+    ...robots,
+  };
 }

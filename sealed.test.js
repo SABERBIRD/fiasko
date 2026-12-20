@@ -278,16 +278,76 @@ test("a whole lesson is stored and delivered sealed, scored in the teacher's bro
   );
   assert.equal(events.events[0].insert, "утиски шляхти");
 
-  // Nothing readable is stored on the server.
+  // The review is a separate record and comes back with the attempt.
+  assert.deepEqual(fresh.review, reviewBox);
+
+  // When the test is over the room writes two files to R2 and empties itself;
+  // opening the run again loads them back.
+  const rooms = await mf.getDurableObjectNamespace("ROOMS");
+  const archived = await rooms
+    .get(rooms.idFromName("r1"))
+    .fetch("https://room/op", {
+      method: "POST",
+      headers: { "X-Run": "r1" },
+      body: JSON.stringify({ op: "archive" }),
+    });
+  assert.equal(archived.status, 200);
+  const files = await mf.getR2Bucket("FILES");
+  const keys = (await files.list()).objects.map((o) => o.key).sort();
+  assert.deepEqual(
+    keys.filter((k) => k.startsWith("runs/")),
+    ["runs/pilot/r1/answers-v1.json.gz", "runs/pilot/r1/history-v1.json.gz"],
+  );
+  const index = await db
+    .prepare("SELECT version,history,submitted FROM run_index WHERE id='r1'")
+    .first();
+  assert.deepEqual(index, { version: 1, history: 1, submitted: 1 });
+  const again = (await teacher("runs/r1")).data;
+  assert.equal(again.attempts.length, 1);
+  assert.deepEqual(again.attempts[0].draft, a.draft);
+  assert.deepEqual(again.attempts[0].review, reviewBox);
+  const replayAgain = (await teacher("runs/r1/replay?attempt=" + a.id)).data;
+  assert.deepEqual(replayAgain.batches[0].box, replay.batches[0].box);
+  assert.equal((await call("attempt", { token })).data.state, "done");
+
+  // Nothing readable is stored on the server: not in D1, not in the files.
   const dump = [];
-  for (const table of ["docs", "runs", "attempts", "journal", "run_actions"])
+  for (const table of ["docs", "run_index", "reviews", "media"])
     dump.push(
       JSON.stringify(
         (await db.prepare("SELECT * FROM " + table).all()).results,
       ),
     );
+  for (const key of keys) {
+    const object = await files.get(key);
+    const bytes = new Uint8Array(await object.arrayBuffer());
+    dump.push(
+      key.endsWith(".gz")
+        ? await new Response(
+            new Blob([bytes])
+              .stream()
+              .pipeThrough(new DecompressionStream("gzip")),
+          ).text()
+        : Buffer.from(bytes).toString("latin1"),
+    );
+  }
   for (const word of [...secretWords, "Олег", "9-А", "Козацтво"])
     assert.doesNotMatch(dump.join(" "), new RegExp(word), word);
+
+  // After the retention period the history file goes; answers stay.
+  const worker = await mf.getWorker();
+  await worker.scheduled({
+    scheduledTime: new Date(Date.now() + 31 * 86400000),
+  });
+  assert.deepEqual(
+    (await files.list({ prefix: "runs/" })).objects.map((o) => o.key),
+    ["runs/pilot/r1/answers-v1.json.gz"],
+  );
+  assert.equal(
+    (await db.prepare("SELECT history FROM run_index WHERE id='r1'").first())
+      .history,
+    null,
+  );
 });
 
 test("locked answers cannot change, even sealed again", async (t) => {
@@ -378,4 +438,73 @@ test("locked answers cannot change, even sealed again", async (t) => {
     draft: { x: box },
   });
   assert.equal(kept.status, 200, kept.data.error);
+});
+
+test("pictures are sealed files in R2 and continue from any byte", async (t) => {
+  const mf = await start(teacherKey);
+  t.after(() => mf.dispose());
+  const { origin } = await mf.ready;
+  const login = await fetch(origin + "/api/teacher/session", {
+    method: "POST",
+    headers: { origin },
+    body: JSON.stringify({
+      proof: createHash("sha256").update(teacherKey).digest("hex"),
+    }),
+  });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+  const bytes = crypto.getRandomValues(new Uint8Array(5000));
+  const put = await fetch(origin + "/api/teacher/media/picture0123456789", {
+    method: "PUT",
+    headers: { origin, cookie },
+    body: bytes,
+  });
+  assert.equal(put.status, 201);
+  const back = await fetch(origin + "/api/teacher/media/picture0123456789", {
+    headers: { cookie },
+  });
+  assert.deepEqual(new Uint8Array(await back.arrayBuffer()), bytes);
+  const { vault } = await kit.createVault(teacherKey);
+  const image = { id: "picture0123456789", key: "k", w: 40, h: 30, alt: "" };
+  const { request, runKey } = await kit.prepareRun({
+    runId: "r3",
+    test: { id: "t", name: "Т", questions: ["x"] },
+    questions: {
+      x: { type: "written", prompt: "?", options: [], correct: [], image },
+    },
+    cls: { id: "c", name: "К", students: [{ id: "s", name: "Анна Б" }] },
+    options: { minutes: 5 },
+    vault,
+  });
+  const post = async (path, body, c = "") =>
+    fetch(origin + "/api/" + path, {
+      method: path.startsWith("teacher/runs/") ? "PATCH" : "POST",
+      headers: { origin, cookie: c },
+      body: JSON.stringify(body),
+    });
+  await fetch(origin + "/api/teacher/runs", {
+    method: "POST",
+    headers: { origin, cookie },
+    body: JSON.stringify(request),
+  });
+  const first = await (await post("join", { link: request.link })).json();
+  const bundle = await kit.openStudentBundle(runKey, first.student);
+  assert.deepEqual(bundle.items.x.image, image);
+  const pk = await kit.importPublicKey(bundle.publicKey);
+  const { token } = await (
+    await post("join", {
+      link: request.link,
+      seat: bundle.roster[0].seat,
+      key: (await kit.newAttemptKey(pk)).box,
+    })
+  ).json();
+  assert.match(token, /^r3\./);
+  await post("teacher/runs/r3", { action: "start" }, cookie);
+  const rest = await post("attempt", { token, media: image.id, from: 1200 });
+  assert.equal(rest.headers.get("X-Total-Length"), "5000");
+  assert.deepEqual(
+    new Uint8Array(await rest.arrayBuffer()),
+    bytes.subarray(1200),
+  );
+  const end = await post("attempt", { token, media: image.id, from: 5000 });
+  assert.equal((await end.arrayBuffer()).byteLength, 0);
 });

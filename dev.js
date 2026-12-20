@@ -10,8 +10,11 @@ export async function start(password, persist = false) {
     host: "127.0.0.1",
     port: 0,
     d1Databases: ["DB"],
+    r2Buckets: ["FILES"],
     durableObjects: { ROOMS: { className: "ClassRoom", useSQLite: true } },
     d1Persist: persist ? ".local" : false,
+    r2Persist: persist ? ".local" : false,
+    durableObjectsPersist: persist ? ".local" : false,
     bindings: {
       TEACHER_SHA256: createHash("sha256").update(password).digest("hex"),
     },
@@ -27,6 +30,7 @@ export async function start(password, persist = false) {
     agent_marks: "0007_agents",
     vaults: "0008_vault",
     docs: "0009_sealed",
+    run_index: "0010_rooms",
   })) {
     if (
       await db

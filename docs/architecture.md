@@ -96,6 +96,17 @@ The owner chose this option on 20 December 2026 after comparing it with keeping 
 - Rejected: one R2 object per event or per answer (a class would use thousands of the million free writes a month, and the live view would be slow); live data in D1 with a file at the end (3–4 D1 rows per answer, about 4–5 teachers on the free plan).
 - R2 has to be switched on once in the Cloudflare dashboard before this is released.
 
+### Built (20 December 2026)
+
+- `room.js`: the `ClassRoom` Durable Object, one per run (named by the run id). Its schema is `migrations/room.sql`. A small adapter gives classroom.js, delivery.js, dashboard.js and replay-api.js the same `sql(...).first()/.all()/.run()` and `db.batch()` they used with D1, so the rules (revisions, locked answers, conflicts) are unchanged.
+- The Worker only routes: learners by the run id in their token (or the link digest in `run_index` when joining), the teacher after checking the run's owner in `run_index`. The runs list is read from `run_index`; grades are `reviews` rows in D1, added to the run's attempts by the Worker.
+- The room keeps `run_index` in step (link, times, counts) and, when it is over and quiet for 10 minutes (no open sockets, or none for 2 hours), writes `answers-v<n>.json.gz` (runs, attempts, activity, actions) and `history-v<n>.json.gz` (journal, conflicts, deliveries, former tokens, browser marks, agent marks) to R2, then empties itself. Files are gzip; the sealed boxes inside are already encrypted. The learners' own history batches are not compressed before sealing, because iOS 15 has no CompressionStream.
+- Opening an archived run (results, replay, a late receipt, reopen, retry, a deletion) loads the files back into the room. If nothing changed, the next archive only empties the room; otherwise it writes version n+1. A deletion request writes the new version and removes all older ones.
+- The nightly job deletes history files whose retention period (counted from the first archive) has passed and clears `run_index.history`; a room woken later does not write history again.
+- Browser marks across runs (only when the teacher turned them on) are `profile_seen` rows in D1; the per-run "same browser, different names" marks stay in the room.
+- Pictures: `media/<owner>/<id>` in R2 with a `media` row in D1; a learner continues a broken download from any byte with an R2 range read.
+- Deploy (`scripts/deploy.js`) creates the `fiasko-files` bucket, binds `ROOMS` and `FILES` and adds the room class once (`rooms-v1`). It stops with a plain message if R2 is not turned on.
+
 ## Foundation storage
 
 Migration 0001 seeds the pilot owner without credentials. The Worker limits sign-in to ten attempts per minute per hashed connecting IP. Session tokens are random and stored only as digests. The public shell contains no teacher records. All record routes use the teacher session and return non-cacheable responses.

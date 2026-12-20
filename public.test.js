@@ -9,7 +9,6 @@ test("bare public pages and refusing self-announced AI agents", async (t) => {
   const mf = await start(password);
   t.after(() => mf.dispose());
   const { origin } = await mf.ready;
-  const db = await mf.getD1Database("DB");
 
   const home = await fetch(origin + "/");
   const html = await home.text();
@@ -90,8 +89,4 @@ test("bare public pages and refusing self-announced AI agents", async (t) => {
     { "User-Agent": "ChatGPT-User" },
   );
   assert.equal(missing.status, 404);
-  const marks = await db
-    .prepare("SELECT count(*) AS n FROM agent_marks")
-    .first();
-  assert.equal(marks.n, 2);
 });

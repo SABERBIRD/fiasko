@@ -85,6 +85,31 @@ for (const file of files.slice(applied.length)) {
       "');",
   );
 }
+// Finished runs are saved as files in R2 (docs/architecture.md, "Storage").
+// R2 has to be turned on once in the Cloudflare dashboard before this works.
+const bucket = "fiasko-files";
+let buckets;
+try {
+  buckets = (await api("/r2/buckets")).buckets ?? [];
+} catch (e) {
+  throw Error(
+    "R2 is not turned on for this Cloudflare account. Open the Cloudflare dashboard, R2 Object Storage, and turn it on, then run the deploy again. (" +
+      e.message +
+      ")",
+  );
+}
+if (!buckets.some((b) => b.name === bucket))
+  await api("/r2/buckets", "POST", { name: bucket });
+// One Durable Object class (the class room) with its own SQLite storage.
+const roomsTag = "rooms-v1";
+const migrations =
+  existing?.migration_tag === roomsTag
+    ? undefined
+    : {
+        ...(existing?.migration_tag ? { old_tag: existing.migration_tag } : {}),
+        new_tag: roomsTag,
+        new_sqlite_classes: ["ClassRoom"],
+      };
 const form = new FormData();
 form.set(
   "metadata",
@@ -95,7 +120,14 @@ form.set(
     bindings: [
       { name: "DB", type: "d1", id: db.uuid },
       { name: "TEACHER_SHA256", type: "secret_text", text: hash },
+      {
+        name: "ROOMS",
+        type: "durable_object_namespace",
+        class_name: "ClassRoom",
+      },
+      { name: "FILES", type: "r2_bucket", bucket_name: bucket },
     ],
+    ...(migrations ? { migrations } : {}),
   }),
 );
 form.set(

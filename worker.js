@@ -228,29 +228,25 @@ async function api(req, env, url) {
     return b;
   }
   const agent = signedAgent(req);
+  // Learners: every request goes to the run's class room (room.js).
   if (role === "join") {
     const b = await body();
-    const res = await admission(sql, b, now, agent);
-    if (b.seat && env.ROOMS) {
-      const run = await sql(
-        "SELECT id FROM runs WHERE link=?",
-        await digest(clean(b.link)),
-      ).first();
-      await pokeRoom(env, run?.id);
-    }
-    return res;
+    const run = await sql(
+      "SELECT id FROM run_index WHERE link=?",
+      await digest(clean(b.link)),
+    ).first();
+    requireValue(run, "Вхід закрито або посилання застаріло.", 404);
+    return roomOperation(env, run.id, { op: "join", body: b, agent });
   }
   if (role === "attempt") {
     const b = await body();
-    const res = await student(sql, b, now, env.DB, agent);
-    if (env.ROOMS && !b.media && typeof b.token === "string") {
-      const row = await sql(
-        "SELECT run FROM attempts WHERE writer=? AND current=1",
-        await digest(b.token),
-      ).first();
-      await pokeRoom(env, row?.run);
-    }
-    return res;
+    const run = String(b.token ?? "").split(".")[0];
+    requireValue(
+      idPattern.test(run),
+      "Доступ припинено. Зверніться до вчителя.",
+      403,
+    );
+    return roomOperation(env, run, { op: "attempt", body: b, agent });
   }
   if (kind === "session" && !id && method === "POST") {
     const source = await digest(req.headers.get("CF-Connecting-IP") || "local");
@@ -305,39 +301,101 @@ async function api(req, env, url) {
   if (kind === "docs" && !id)
     return docs(sql, env.DB, owner, method, body, now);
   if (kind === "media" && id) {
-    if (method === "PUT") return storeMedia(sql, owner, id, req, now);
-    if (method === "GET") return mediaResponse(sql, owner, id);
+    if (method === "PUT")
+      return storeMedia(env.FILES, sql, owner, id, req, now);
+    if (method === "GET") return mediaResponse(env.FILES, owner, id);
   }
   if (kind === "profiles" && !id)
     return profileHistory(sql, env.DB, owner, method, body, now);
   if (kind === "privacy" && !id)
-    return privacy(sql, env.DB, owner, method, body, now);
-  if (extra[0] === "replay")
-    return replayRoute(sql, owner, id, url.searchParams, now);
-  if (extra[0] === "changes")
-    return changes(
-      sql,
-      owner,
-      id,
-      Number(url.searchParams.get("after") ?? 0),
-      now,
-      Number(url.searchParams.get("journal") ?? 0),
+    return privacy(env, sql, owner, method, body, now);
+  if (kind === "runs" && !id && method === "GET") return runList(sql, owner);
+  if (kind === "runs" && !id && method === "POST") {
+    const b = await body();
+    const run = opaque(b.id);
+    requireValue(
+      !(await sql("SELECT id FROM run_index WHERE id=?", run).first()),
+      "Проведення вже існує.",
+      409,
     );
-  if (kind === "runs") {
-    const res = await classroom({
-      sql,
-      owner,
-      method,
-      id,
-      now,
-      body,
-      db: env.DB,
-      attemptId: url.searchParams.get("attempt"),
-    });
-    if (id && method !== "GET") await pokeRoom(env, id, { students: true });
-    return res;
+    return roomOperation(env, run, { op: "create", owner, body: b });
+  }
+  if (kind === "runs" && id) {
+    requireValue(
+      await sql(
+        "SELECT id FROM run_index WHERE id=? AND owner=?",
+        id,
+        owner,
+      ).first(),
+      "Не знайдено.",
+      404,
+    );
+    const params = Object.fromEntries(url.searchParams);
+    let message;
+    if (extra[0] === "replay") {
+      const days =
+        (await sql("SELECT days FROM privacy WHERE owner=?", owner).first())
+          ?.days ?? 30;
+      message = { op: "replay", params, days };
+    } else if (extra[0] === "changes")
+      message = {
+        op: "changes",
+        params: {
+          after: Number(params.after ?? 0),
+          journal: Number(params.journal ?? 0),
+        },
+      };
+    else if (method === "PATCH") {
+      const b = await body();
+      // Points and grade: a small sealed record in D1, saved a few seconds
+      // after the teacher's last change (docs/architecture.md, "Storage").
+      if (b.action === "review") {
+        requireValue(typeof b.attempt === "string" && b.attempt.length <= 64);
+        const box = JSON.stringify(sealed(b.review, 100000));
+        await sql(
+          "INSERT INTO reviews VALUES(?,?,?,?,?) ON CONFLICT(run,attempt) DO UPDATE SET box=excluded.box,updated=excluded.updated",
+          id,
+          b.attempt,
+          owner,
+          box,
+          now,
+        ).run();
+        return reply({});
+      }
+      message = { op: "teacher", method, body: b };
+    } else message = { op: "teacher", method, params };
+    const res = await roomOperation(env, id, { ...message, owner, id });
+    if (
+      !res.ok ||
+      !(
+        message.op === "changes" ||
+        (message.op === "teacher" && method === "GET")
+      )
+    )
+      return res;
+    // The room does not keep grades; add them from D1.
+    const data = await res.json();
+    const reviews = new Map(
+      (
+        await sql("SELECT attempt,box FROM reviews WHERE run=?", id).all()
+      ).results.map((r) => [r.attempt, JSON.parse(r.box)]),
+    );
+    for (const a of data.attempts ?? []) a.review = reviews.get(a.id) ?? null;
+    return reply(data);
   }
   throw reply({ error: "Не знайдено." }, 404);
+}
+// The runs list comes from the D1 index; grades are counted from reviews.
+async function runList(sql, owner) {
+  const rows = (
+    await sql(
+      `SELECT r.id,r.created,r.started,r.closed,r.extra,r.teacher,r.minutes,r.submitted,r.joined,r.seats,
+ (SELECT count(*) FROM reviews v WHERE v.run=r.id) AS reviewed
+ FROM run_index r WHERE r.owner=? ORDER BY r.created DESC`,
+      owner,
+    ).all()
+  ).results;
+  return reply(rows.map((r) => ({ ...r, teacher: JSON.parse(r.teacher) })));
 }
 // WebSocket entry points (room.js). Without the ROOMS binding the pages keep
 // using plain HTTP, which stays fully supported.
@@ -363,22 +421,16 @@ async function studentSocket(req, env, url) {
     .split(",")
     .map((s) => s.trim());
   requireValue(
-    name === "fiasko" && /^[0-9a-f-]{72}$/.test(token ?? ""),
+    name === "fiasko" &&
+      /^[A-Za-z0-9_-]{1,64}\.[0-9a-f-]{72}$/.test(token ?? ""),
     "Доступ припинено. Зверніться до вчителя.",
     403,
   );
-  const row = await env.DB.prepare(
-    "SELECT id,run FROM attempts WHERE writer=? AND current=1",
-  )
-    .bind(await digest(token))
-    .first();
-  requireValue(row, "Доступ припинено. Зверніться до вчителя.", 403);
+  const run = String(token).split(".")[0];
   const headers = new Headers(req.headers);
-  headers.set("X-Attempt", row.id);
-  return env.ROOMS.get(env.ROOMS.idFromName(row.run)).fetch(
-    "https://room/student",
-    { headers },
-  );
+  headers.set("X-Token", token);
+  headers.set("X-Run", run);
+  return roomOf(env, run).fetch("https://room/student", { headers });
 }
 async function teacherSocket(req, env, url) {
   socketCheck(req, env, url);
@@ -388,19 +440,18 @@ async function teacherSocket(req, env, url) {
       "",
   );
   const run = await env.DB.prepare(
-    "SELECT r.id FROM sessions s JOIN runs r ON r.owner=s.owner WHERE s.digest=? AND s.expires>? AND r.id=?",
+    "SELECT r.id FROM sessions s JOIN run_index r ON r.owner=s.owner WHERE s.digest=? AND s.expires>? AND r.id=?",
   )
     .bind(key, Date.now(), id)
     .first();
   requireValue(run, "Увійдіть до кабінету.", 401);
-  return env.ROOMS.get(env.ROOMS.idFromName(run.id)).fetch(
-    "https://room/teacher",
-    { headers: req.headers },
-  );
+  const headers = new Headers(req.headers);
+  headers.set("X-Run", run.id);
+  return roomOf(env, run.id).fetch("https://room/teacher", { headers });
 }
 export default {
   async scheduled(event, env) {
-    await expireHistory(env.DB, event.scheduledTime);
+    await expireHistory(env, event.scheduledTime);
   },
   async fetch(req, env) {
     const url = new URL(req.url);

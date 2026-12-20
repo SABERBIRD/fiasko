@@ -561,7 +561,7 @@ routes.learner = async (ticket, id, attemptId) => {
           1,
           el(
             "p",
-            `Скопіював ${copy} раз(и), вставив ${paste} раз(и). Виходив з вкладки ${hidden} раз(и).`,
+            `Копіювань: ${copy}. Вставлень: ${paste}. Виходів з вкладки: ${hidden}.`,
           ),
           h(
             "a",

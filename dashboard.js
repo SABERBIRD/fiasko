@@ -1,5 +1,9 @@
+// Browser marks (docs/agents.md). The room keeps per-run aliases for "same
+// browser, different names" in its own observations table; when the teacher
+// turned on history across runs, a digest also goes to D1 (profile_seen).
+// sql.d1 is the shared database when this runs inside a room.
 async function profileScope(sql, r) {
-  const setting = await sql(
+  const setting = await (sql.d1 ?? sql)(
     "SELECT epoch FROM profile_settings WHERE owner=?",
     r.owner,
   ).first();
@@ -16,21 +20,42 @@ async function observe(sql, r, a, b, now) {
   const history = policy.history
     ? await digest(policy.scope + "|" + b.profile)
     : null;
-  await sql(
+  const shared = history
+    ? !!(await sql
+        .d1(
+          "SELECT 1 FROM profile_seen WHERE history=? AND shared=1 AND admitted>? LIMIT 1",
+          history,
+          profileCutoff(now),
+        )
+        .first())
+    : false;
+  const added = await sql(
     `INSERT OR IGNORE INTO observations(attempt,generation,admitted,alias,history,shared)
- SELECT ?,?,?,?,?,EXISTS(SELECT 1 FROM observations WHERE history=? AND shared=1 AND admitted>?)
- WHERE EXISTS(SELECT 1 FROM attempts WHERE id=? AND generation=? AND writer=? AND current=1)`,
+ SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM attempts WHERE id=? AND generation=? AND writer=? AND current=1)`,
     a.id,
     a.generation,
     now,
     alias,
     history,
-    history,
-    profileCutoff(now),
+    +shared,
     a.id,
     a.generation,
     a.writer,
   ).run();
+  if (history && added.meta.changes)
+    await sql
+      .d1(
+        "INSERT OR IGNORE INTO profile_seen(owner,run,seat,attempt,generation,admitted,history,shared) VALUES(?,?,?,?,?,?,?,?)",
+        r.owner,
+        r.id,
+        a.seat,
+        a.id,
+        a.generation,
+        now,
+        history,
+        +shared,
+      )
+      .run();
 }
 function aliasName(hash) {
   return hash ? "B-" + hash.slice(0, 8).toUpperCase() : null;
@@ -49,10 +74,7 @@ async function profileHistory(sql, db, owner, method, body, now) {
     else
       await db.batch([
         sql("DELETE FROM profile_settings WHERE owner=?", owner),
-        sql(
-          "UPDATE observations SET history=NULL,shared=0 WHERE attempt IN (SELECT a.id FROM attempts a JOIN runs r ON r.id=a.run WHERE r.owner=?)",
-          owner,
-        ),
+        sql("DELETE FROM profile_seen WHERE owner=?", owner),
       ]);
     return reply({});
   }
@@ -69,13 +91,13 @@ async function profileHistory(sql, db, owner, method, body, now) {
         typeof b.shared === "boolean",
     );
     const result = await sql(
-      `UPDATE observations SET shared=? WHERE history=(SELECT o.history FROM observations o JOIN attempts a ON a.id=o.attempt JOIN runs r ON r.id=a.run WHERE o.attempt=? AND o.generation=? AND r.owner=? AND o.admitted>?) AND attempt IN (SELECT a.id FROM attempts a JOIN runs r ON a.run=r.id WHERE r.owner=?)`,
+      `UPDATE profile_seen SET shared=? WHERE owner=? AND history=(SELECT history FROM profile_seen WHERE attempt=? AND generation=? AND owner=? AND admitted>?)`,
       +b.shared,
+      owner,
       b.attempt,
       b.generation,
       owner,
       cutoff,
-      owner,
     ).run();
     requireValue(result.meta.changes, "Запис недоступний.", 404);
     return reply({});
@@ -84,10 +106,8 @@ async function profileHistory(sql, db, owner, method, body, now) {
   if (!enabled) return reply({ enabled, rows: [] });
   const rows = (
     await sql(
-      `SELECT o.attempt,o.generation,o.admitted,o.history,o.shared,a.run,a.seat,
- coalesce((SELECT max(arrival) FROM deliveries d WHERE d.attempt=a.id AND d.generation=o.generation),o.admitted) AS lastAnswer
- FROM observations o JOIN attempts a ON a.id=o.attempt JOIN runs r ON r.id=a.run
- WHERE r.owner=? AND o.history IS NOT NULL AND o.admitted>? ORDER BY o.admitted`,
+      `SELECT attempt,generation,admitted,history,shared,run,seat,admitted AS lastAnswer
+ FROM profile_seen WHERE owner=? AND admitted>? ORDER BY admitted`,
       owner,
       cutoff,
     ).all()

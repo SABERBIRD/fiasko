@@ -2,9 +2,7 @@
 // error correction level M, versions 1–15, the mask with the lowest penalty.
 // Written after the public algorithm description used by Project Nayuki's
 // generator. Returns a square boolean matrix (true = dark).
-const QR_ECC = [
-  -1, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24,
-];
+const QR_ECC = [-1, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24];
 const QR_BLOCKS = [-1, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10];
 function qrRawModules(v) {
   let n = (16 * v + 128) * v + 64;
@@ -122,12 +120,18 @@ export function qrMatrix(text) {
         const d = Math.max(Math.abs(dx), Math.abs(dy)),
           x = cx + dx,
           y = cy + dy;
-        if (x >= 0 && x < size && y >= 0 && y < size) set(x, y, d !== 2 && d !== 4);
+        if (x >= 0 && x < size && y >= 0 && y < size)
+          set(x, y, d !== 2 && d !== 4);
       }
   const align = qrAlignment(v);
   align.forEach((ax, i) =>
     align.forEach((ay, j) => {
-      if ((i === 0 && j === 0) || (i === 0 && j === align.length - 1) || (i === align.length - 1 && j === 0)) return;
+      if (
+        (i === 0 && j === 0) ||
+        (i === 0 && j === align.length - 1) ||
+        (i === align.length - 1 && j === 0)
+      )
+        return;
       for (let dy = -2; dy <= 2; dy++)
         for (let dx = -2; dx <= 2; dx++)
           set(ax + dx, ay + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
@@ -187,7 +191,8 @@ export function qrMatrix(text) {
   ];
   const apply = (k) => {
     for (let y = 0; y < size; y++)
-      for (let x = 0; x < size; x++) if (!fixed[y][x] && masks[k](x, y)) m[y][x] = !m[y][x];
+      for (let x = 0; x < size; x++)
+        if (!fixed[y][x] && masks[k](x, y)) m[y][x] = !m[y][x];
   };
   let best = 0,
     bestPenalty = Infinity;
@@ -222,7 +227,8 @@ function qrPenalty(m) {
       }
       const s = seq.map((x) => (x ? 1 : 0)).join("");
       for (const pat of ["10111010000", "00001011101"])
-        for (let at = s.indexOf(pat); at >= 0; at = s.indexOf(pat, at + 1)) p += 40;
+        for (let at = s.indexOf(pat); at >= 0; at = s.indexOf(pat, at + 1))
+          p += 40;
     }
   };
   lines((a, b) => m[a][b]);
@@ -230,7 +236,8 @@ function qrPenalty(m) {
   for (let y = 0; y < size - 1; y++)
     for (let x = 0; x < size - 1; x++) {
       const c = m[y][x];
-      if (c === m[y][x + 1] && c === m[y + 1][x] && c === m[y + 1][x + 1]) p += 3;
+      if (c === m[y][x + 1] && c === m[y + 1][x] && c === m[y + 1][x + 1])
+        p += 3;
     }
   const dark = m.flat().filter(Boolean).length;
   p += Math.floor(Math.abs(dark * 20 - size * size * 10) / (size * size)) * 10;

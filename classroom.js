@@ -169,7 +169,9 @@ async function admission(sql, b, now, agent = false) {
     404,
   );
   const key = sealed(b.key, 400);
-  const token = secret(),
+  // The token starts with the run id, so the Worker can send every request
+  // straight to this run's class room.
+  const token = r.id + "." + secret(),
     writer = await digest(token);
   const id = crypto.randomUUID();
   const ordinalSql =
@@ -256,7 +258,7 @@ async function student(sql, b, now, db, agent = false) {
       "Зображення недоступне.",
       404,
     );
-    return mediaResponse(sql, r.owner, b.media, b.from);
+    return mediaResponse(sql.files, r.owner, b.media, b.from);
   }
   if (b.history) {
     requireValue(b.generation === a.generation, "Покоління змінилося.", 409);
@@ -325,20 +327,7 @@ function runMeta(r, now, attempts) {
   };
 }
 async function classroom({ sql, owner, method, id, now, body, db, attemptId }) {
-  if (!id && method === "GET")
-    return reply(
-      (
-        await sql(
-          `SELECT r.id,r.created,r.started,r.closed,r.extra,r.teacher,r.revision,json_extract(r.data,'$.minutes') AS minutes,
- (SELECT count(*) FROM attempts a WHERE a.run=r.id AND a.current=1 AND a.submitted IS NOT NULL) AS submitted,
- (SELECT count(*) FROM attempts a WHERE a.run=r.id AND a.current=1 AND a.submitted IS NOT NULL AND a.review IS NOT NULL) AS reviewed,
- (SELECT count(*) FROM attempts a WHERE a.run=r.id AND a.current=1) AS joined,
- json_array_length(r.data,'$.seats') AS seats
- FROM runs r WHERE r.owner=? ORDER BY r.created DESC`,
-          owner,
-        ).all()
-      ).results.map((r) => ({ ...r, teacher: JSON.parse(r.teacher) })),
-    );
+  // The runs list is read from the D1 index by the Worker (worker.js).
   const b = method === "GET" ? {} : await body();
   if (!id && method === "POST") {
     const runId = opaque(b.id);
@@ -551,15 +540,7 @@ async function classroom({ sql, owner, method, id, now, body, db, attemptId }) {
         change = edit("draft=?,review=NULL", JSON.stringify(draft));
       } else change = edit("review=review");
     }
-    // Points and grade, sealed by the teacher's browser.
-    if (action === "review" && a.submitted) {
-      requireValue(
-        b.revision === undefined || b.revision === a.revision,
-        "Оновіть роботу перед оцінюванням.",
-        409,
-      );
-      change = edit("review=?", JSON.stringify(sealed(b.review, 100000)));
-    }
+    // Points and grade are saved by the Worker in D1 (reviews), not here.
     // Counts for the learner, sealed with the attempt key by the teacher.
     if (action === "summary" && a.submitted && r.data.summary)
       change = edit("summary=?", JSON.stringify(sealed(b.summary, 2000)));

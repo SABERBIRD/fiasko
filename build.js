@@ -89,6 +89,8 @@ writeFileSync(
   "dist/worker.mjs",
   "const assets=" +
     JSON.stringify(assets) +
+    ";\nconst roomSchema=" +
+    JSON.stringify(readFileSync("migrations/room.sql", "utf8")) +
     ";\n" +
     [
       "media.js",

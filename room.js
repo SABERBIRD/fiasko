@@ -1,36 +1,342 @@
-// One Durable Object per running class (docs/architecture.md, "Target: one
-// persistent connection per class"). It is only a transport: every student
-// message is the same JSON body the HTTP route /api/attempt accepts and is
-// handled by the same student() function, so both paths stay identical and
-// the HTTP route remains the fallback.
+// One Durable Object per run: the class room (docs/architecture.md, "Storage:
+// the class room during a test, one file per run after").
 //
-// - Student and teacher pages keep one WebSocket each. The object uses the
-//   hibernation API, so an idle class is not billed for duration.
+// - While a test is going, everything about it lives here, in the room's own
+//   small SQLite database (migrations/room.sql): the run, attempts, sealed
+//   answers, history batches. Pages keep one WebSocket each; the room answers
+//   student requests itself, so a class costs the shared database nothing.
+// - When the test is over and nobody has looked for a while, the room writes
+//   two files to R2 and empties itself: answers-v<n> (kept) and history-v<n>
+//   (deleted after the retention period). D1 keeps one index row per run.
+// - Anyone opening an archived run (results, replay, a late receipt, a reopen)
+//   wakes the room, which loads the files back and works as before. If
+//   anything changed, the next archive writes version n+1.
 // - "ping" from a page is answered with "pong" by the runtime without waking
 //   the object; the time of the last ping tells the teacher who is connected.
-// - After any student message or teacher action the teacher's sockets get a
-//   short "changed" hint and fetch the delta over HTTP as before.
 const roomPing = "ping";
 const studentTag = "student",
   teacherTag = "teacher";
+const roomIdle = 10 * 60000;
+// Tables saved in each file. The history file holds what the retention period
+// deletes; the answers file holds what results need.
+const answerTables = ["runs", "attempts", "activity", "run_actions"];
+const historyTables = [
+  "journal",
+  "conflicts",
+  "deliveries",
+  "former_writers",
+  "observations",
+  "agent_marks",
+];
+
+// D1-style statements over the room's SQLite, so classroom.js, delivery.js and
+// dashboard.js run unchanged here: sql(query, ...args).first() / .all() / .run()
+// and db.batch([...]) as one transaction.
+function roomSql(storage) {
+  const db = storage.sql;
+  const value = (v) =>
+    v === undefined ? null : v === true ? 1 : v === false ? 0 : v;
+  const runSync = (query, args) => {
+    const results = db.exec(query, ...args.map(value)).toArray();
+    const changes = db.exec("SELECT changes() AS n").one().n;
+    return { results, meta: { changes } };
+  };
+  const sql = (query, ...args) => ({
+    first: async () => runSync(query, args).results[0] ?? null,
+    all: async () => ({ results: runSync(query, args).results }),
+    run: async () => runSync(query, args),
+    runSync: () => runSync(query, args),
+  });
+  sql.batch = async (statements) =>
+    storage.transactionSync(() => statements.map((s) => s.runSync()));
+  return sql;
+}
+async function gzip(text) {
+  const stream = new Blob([text])
+    .stream()
+    .pipeThrough(new CompressionStream("gzip"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+async function gunzip(body) {
+  const stream = body.pipeThrough(new DecompressionStream("gzip"));
+  return new Response(stream).text();
+}
+function runPrefix(owner, run) {
+  return "runs/" + owner + "/" + run + "/";
+}
+
 export class ClassRoom {
   constructor(state, env) {
     this.state = state;
     this.env = env;
+    this.sql = roomSql(state.storage);
+    this.sql.d1 = (query, ...args) => env.DB.prepare(query).bind(...args);
+    this.sql.files = env.FILES;
+    this.db = { batch: this.sql.batch };
     state.setWebSocketAutoResponse(
       new WebSocketRequestResponsePair(roomPing, "pong"),
     );
   }
+  // ---- Storage ----
+  schema() {
+    const db = this.state.storage.sql;
+    if (
+      db.exec("SELECT name FROM sqlite_master WHERE name='runs'").toArray()
+        .length
+    )
+      return;
+    for (const statement of roomSchema.split(/\n\s*\n/))
+      if (statement.trim() && !statement.trim().startsWith("--"))
+        db.exec(statement);
+    db.exec("CREATE TABLE room_meta (key TEXT PRIMARY KEY, value)");
+  }
+  meta(key, value) {
+    const db = this.state.storage.sql;
+    if (value === undefined)
+      return db
+        .exec("SELECT value FROM room_meta WHERE key=?", key)
+        .toArray()[0]?.value;
+    db.exec(
+      "INSERT INTO room_meta VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+      key,
+      value,
+    );
+  }
+  changeCount() {
+    return this.state.storage.sql.exec("SELECT total_changes() AS n").one().n;
+  }
+  // Loads an archived run back from R2 when the room is empty.
+  async ensure(run) {
+    this.schema();
+    if (run && !this.meta("run")) this.meta("run", run);
+    run ??= this.meta("run");
+    const db = this.state.storage.sql;
+    if (!run || db.exec("SELECT id FROM runs").toArray().length) return;
+    const index = await this.env.DB.prepare(
+      "SELECT owner,version,history FROM run_index WHERE id=?",
+    )
+      .bind(run)
+      .first();
+    if (!index?.version) return;
+    const prefix = runPrefix(index.owner, run);
+    const files = [prefix + "answers-v" + index.version + ".json.gz"];
+    if (index.history)
+      files.push(prefix + "history-v" + index.history + ".json.gz");
+    const contents = [];
+    for (const key of files) {
+      const object = await this.env.FILES.get(key);
+      requireValue(object || key !== files[0], "Проведення недоступне.", 404);
+      if (object) contents.push(JSON.parse(await gunzip(object.body)));
+    }
+    if (db.exec("SELECT id FROM runs").toArray().length) return;
+    this.state.storage.transactionSync(() => {
+      for (const file of contents)
+        for (const [table, rows] of Object.entries(file.tables)) {
+          if (![...answerTables, ...historyTables].includes(table)) continue;
+          if (table === "activity") continue;
+          for (const row of rows) {
+            const columns = Object.keys(row);
+            db.exec(
+              `INSERT OR REPLACE INTO ${table}(${columns.join(",")}) VALUES(${columns.map(() => "?").join(",")})`,
+              ...columns.map((c) => row[c]),
+            );
+          }
+        }
+      // Triggers filled activity while loading; restore the saved cursors.
+      db.exec("DELETE FROM activity");
+      for (const row of contents[0].tables.activity ?? [])
+        db.exec(
+          "INSERT INTO activity(cursor,run,attempt,receipt_id) VALUES(?,?,?,?)",
+          row.cursor,
+          row.run,
+          row.attempt,
+          row.receipt_id,
+        );
+      this.meta("version", index.version);
+      this.meta("history", index.history ?? 0);
+      this.meta("dirty", 0);
+    });
+  }
+  // Keeps the D1 index in step: link, timing and counts for the runs list.
+  async syncIndex() {
+    const row = await this.sql(
+      `SELECT r.*, (SELECT count(*) FROM attempts a WHERE a.current=1 AND a.submitted IS NOT NULL) AS submitted,
+ (SELECT count(*) FROM attempts a WHERE a.current=1) AS joined FROM runs r`,
+    ).first();
+    if (!row) return;
+    const data = JSON.parse(row.data);
+    const fields = [
+      row.link,
+      row.expires,
+      row.join_until,
+      row.started,
+      row.closed,
+      row.extra,
+      row.submitted,
+      row.joined,
+      data.minutes,
+      data.seats.length,
+      row.teacher,
+    ];
+    const signature = JSON.stringify(fields);
+    if (this.meta("synced") === signature) return;
+    await this.env.DB.prepare(
+      `INSERT INTO run_index(id,owner,created,link,expires,join_until,started,closed,extra,submitted,joined,minutes,seats,teacher)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET link=excluded.link,expires=excluded.expires,
+ join_until=excluded.join_until,started=excluded.started,closed=excluded.closed,extra=excluded.extra,
+ submitted=excluded.submitted,joined=excluded.joined,minutes=excluded.minutes,seats=excluded.seats,teacher=excluded.teacher`,
+    )
+      .bind(row.id, row.owner, row.created, ...fields)
+      .run();
+    this.meta("synced", signature);
+  }
+  // Wake up later to archive the run once it is over and quiet.
+  async touch() {
+    this.meta("last", Date.now());
+    if (!(await this.state.storage.getAlarm()))
+      await this.state.storage.setAlarm(Date.now() + roomIdle);
+  }
+  over(r, now) {
+    if (r.closed) return true;
+    const run = unpackRun(r);
+    if (!r.started) return now > r.expires;
+    const open = this.state.storage.sql
+      .exec("SELECT extra FROM attempts WHERE current=1 AND submitted IS NULL")
+      .toArray();
+    const end = Math.max(
+      deadline(run, { extra: 0 }),
+      ...open.map((a) => deadline(run, a)),
+    );
+    return now > end + 60000 && now > (r.join_until ?? 0);
+  }
+  async alarm() {
+    this.schema();
+    const now = Date.now();
+    const row = await this.sql("SELECT * FROM runs").first();
+    if (!row) return;
+    const quiet = now - (this.meta("last") ?? 0) >= roomIdle;
+    const sockets = this.state.getWebSockets().length;
+    if (
+      this.over(row, now) &&
+      quiet &&
+      (!sockets || now - this.meta("last") > 7200000)
+    )
+      return this.archive();
+    await this.state.storage.setAlarm(now + roomIdle);
+  }
+  // Writes the run to R2 (if it changed since it was loaded) and empties the room.
+  async archive({ prune = false } = {}) {
+    const now = Date.now();
+    const row = await this.sql("SELECT * FROM runs").first();
+    if (!row) return;
+    const r = unpackRun(row);
+    // Attempts whose time ran out are closed first, so the file is final.
+    const before = this.changeCount();
+    for (const entry of (
+      await this.sql(
+        "SELECT * FROM attempts WHERE current=1 AND submitted IS NULL",
+      ).all()
+    ).results)
+      await finishExpired(this.sql, r, unpackAttempt(entry), now).catch(
+        () => {},
+      );
+    const changed = this.meta("dirty") || this.changeCount() !== before;
+    const prefix = runPrefix(row.owner, row.id);
+    let version = this.meta("version") ?? 0,
+      history = this.meta("history") ?? 0;
+    if (changed || !version) {
+      version++;
+      const dump = async (tables) => {
+        const out = {};
+        for (const table of tables)
+          out[table] = (await this.sql(`SELECT * FROM ${table}`).all()).results;
+        return out;
+      };
+      const answers = {
+        version: 1,
+        archived: now,
+        tables: await dump(answerTables),
+      };
+      const past = await dump(historyTables);
+      await this.env.FILES.put(
+        prefix + "answers-v" + version + ".json.gz",
+        await gzip(JSON.stringify(answers)),
+      );
+      // History expires with the retention period counted from the first
+      // archive; a room woken later must not bring it back.
+      const kept = await this.env.DB.prepare(
+        "SELECT r.archived,r.history,coalesce(p.days,30) AS days FROM run_index r LEFT JOIN privacy p ON p.owner=r.owner WHERE r.id=?",
+      )
+        .bind(row.id)
+        .first();
+      const expired =
+        kept?.archived &&
+        (now - kept.archived > kept.days * 86400000 ||
+          (!kept.history && this.meta("history")));
+      if (!expired && Object.values(past).some((rows) => rows.length)) {
+        await this.env.FILES.put(
+          prefix + "history-v" + version + ".json.gz",
+          await gzip(
+            JSON.stringify({ version: 1, archived: now, tables: past }),
+          ),
+        );
+        history = version;
+      } else history = 0;
+      await this.syncIndex();
+      await this.env.DB.prepare(
+        "UPDATE run_index SET version=?,history=?,archived=coalesce(archived,?) WHERE id=?",
+      )
+        .bind(version, history || null, now, row.id)
+        .run();
+    }
+    // After a deletion request older versions must go too.
+    if (prune) {
+      const listed = await this.env.FILES.list({ prefix });
+      const keep = [
+        prefix + "answers-v" + version + ".json.gz",
+        prefix + "history-v" + history + ".json.gz",
+      ];
+      const old = listed.objects
+        .map((o) => o.key)
+        .filter((k) => !keep.includes(k));
+      if (old.length) await this.env.FILES.delete(old);
+    }
+    const run = row.id;
+    await this.state.storage.deleteAlarm();
+    await this.state.storage.deleteAll();
+    this.schema();
+    this.meta("run", run);
+  }
+
+  // ---- Requests ----
   async fetch(req) {
     const url = new URL(req.url);
-    if (url.pathname === "/poke") {
-      this.notify(await req.json().catch(() => ({})));
-      return new Response(null, { status: 204 });
+    const run = req.headers.get("X-Run") || undefined;
+    try {
+      await this.ensure(run);
+    } catch (e) {
+      if (e instanceof Response) return e;
+      throw e;
     }
+    if (url.pathname === "/op") return this.operation(await req.json());
     if (req.headers.get("Upgrade") !== "websocket")
       return new Response(null, { status: 426 });
     const role = url.pathname === "/teacher" ? teacherTag : studentTag;
-    const attempt = req.headers.get("X-Attempt") || "";
+    let attempt = "";
+    if (role === studentTag) {
+      const token = req.headers.get("X-Token") || "";
+      const row = await this.sql(
+        "SELECT id FROM attempts WHERE writer=? AND current=1",
+        await digest(token),
+      ).first();
+      if (!row)
+        return reply(
+          { error: "Доступ припинено. Зверніться до вчителя." },
+          403,
+        );
+      attempt = row.id;
+    }
+    await this.touch();
     const pair = new WebSocketPair();
     this.state.acceptWebSocket(
       pair[1],
@@ -46,6 +352,85 @@ export class ClassRoom {
       headers:
         role === studentTag ? { "Sec-WebSocket-Protocol": "fiasko" } : {},
     });
+  }
+  // One request from the Worker: {op, owner, id, body, params, agent}.
+  async operation(m) {
+    const now = Date.now();
+    const before = this.changeCount();
+    let res;
+    try {
+      res = await this.handle(m, now);
+    } catch (e) {
+      res =
+        e instanceof Response ? e : reply({ error: "Помилка сервера." }, 500);
+    }
+    const wrote = this.changeCount() !== before;
+    if (wrote) this.meta("dirty", 1);
+    if (await this.sql("SELECT id FROM runs").first()) {
+      await this.touch();
+      if (wrote) {
+        await this.syncIndex().catch(() => {});
+        this.notify({
+          attempt: m.op === "attempt" ? undefined : m.body?.attempt,
+          students: m.op === "teacher",
+        });
+      }
+    }
+    if (m.op === "erase" && res.ok) await this.archive({ prune: true });
+    return res;
+  }
+  async handle(m, now) {
+    const sql = this.sql,
+      db = this.db;
+    const body = async () => m.body;
+    if (m.op === "join") return admission(sql, m.body, now, m.agent);
+    if (m.op === "attempt") return student(sql, m.body, now, db, m.agent);
+    if (m.op === "create")
+      return classroom({ sql, owner: m.owner, method: "POST", now, body, db });
+    // Only reachable from the room's own namespace (tests); the Worker never
+    // sends it.
+    if (m.op === "archive") {
+      await this.archive();
+      return reply({});
+    }
+    // The rest is the teacher's, for this run only.
+    const row = await sql("SELECT owner FROM runs WHERE id=?", m.id).first();
+    requireValue(row && row.owner === m.owner, "Не знайдено.", 404);
+    if (m.op === "teacher") {
+      const res = await classroom({
+        sql,
+        owner: m.owner,
+        method: m.method,
+        id: m.id,
+        now,
+        body,
+        db,
+        attemptId: m.params?.attempt ?? null,
+      });
+      // Taking a late draft changes the answers, so the old grade goes.
+      if (res.ok && m.body?.action === "resolve" && m.body.accept === true)
+        await sql
+          .d1(
+            "DELETE FROM reviews WHERE run=? AND attempt=?",
+            m.id,
+            m.body.attempt,
+          )
+          .run();
+      return res;
+    }
+    if (m.op === "changes")
+      return changes(sql, m.owner, m.id, m.params.after, now, m.params.journal);
+    if (m.op === "replay")
+      return replayRoute(
+        sql,
+        m.owner,
+        m.id,
+        new URLSearchParams(m.params),
+        now,
+        m.days,
+      );
+    if (m.op === "erase") return eraseSeats(sql, db, m.id, m.body.seats);
+    throw reply({ error: "Не знайдено." }, 404);
   }
   // Who has a socket open and when each last sent anything (ping or message).
   presence() {
@@ -93,22 +478,17 @@ export class ClassRoom {
     if (m?.t !== "request" || !m.body || typeof m.body !== "object") return;
     a.last = Date.now();
     ws.serializeAttachment(a);
-    const sql = (query, ...args) => this.env.DB.prepare(query).bind(...args);
-    let status = 500,
-      data = { error: "Помилка сервера." };
+    await this.ensure();
+    // Pictures are binary and stay on HTTP; the page never asks for them here.
+    const res = await this.operation({
+      op: "attempt",
+      body: { ...m.body, media: undefined },
+    });
+    const data = await res.json().catch(() => ({}));
     try {
-      const res = await student(sql, m.body, Date.now(), this.env.DB);
-      status = res.status;
-      data = await res.json();
-    } catch (e) {
-      if (e instanceof Response) {
-        status = e.status;
-        data = await e.json().catch(() => ({}));
-      }
-    }
-    // Images are binary and stay on HTTP; the page never asks for them here.
-    try {
-      ws.send(JSON.stringify({ t: "reply", id: m.id, status, data }));
+      ws.send(
+        JSON.stringify({ t: "reply", id: m.id, status: res.status, data }),
+      );
     } catch {}
     this.tellTeachers({ t: "changed", attempt: a.attempt });
   }
@@ -122,14 +502,14 @@ export class ClassRoom {
     this.tellTeachers(this.presence());
   }
 }
-// Called by the Worker after anything that changes a run: start, extension,
-// closing, seat decisions, or a student batch that arrived over HTTP.
-async function pokeRoom(env, run, detail = {}) {
-  if (!env.ROOMS || !run) return;
-  try {
-    await env.ROOMS.get(env.ROOMS.idFromName(run)).fetch("https://room/poke", {
-      method: "POST",
-      body: JSON.stringify(detail),
-    });
-  } catch {}
+// The Worker's way into a room. The room's name is the run id.
+function roomOf(env, run) {
+  return env.ROOMS.get(env.ROOMS.idFromName(run));
+}
+async function roomOperation(env, run, message) {
+  return roomOf(env, run).fetch("https://room/op", {
+    method: "POST",
+    headers: { "X-Run": run },
+    body: JSON.stringify(message),
+  });
 }

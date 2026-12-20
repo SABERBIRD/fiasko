@@ -127,12 +127,11 @@ function validSnapshot(ids, draft) {
         (q.type === "written"
           ? typeof v === "string" && v.length <= 20000
           : q.type === "point"
-            ? v === null ||
-              (Number.isFinite(v?.x) && Number.isFinite(v?.y))
+            ? v === null || (Number.isFinite(v?.x) && Number.isFinite(v?.y))
             : Array.isArray(v) &&
-            new Set(v).size === v.length &&
-            (q.type !== "single" || v.length <= 1) &&
-            v.every((x) => q.options.some((o) => o.id === x)))
+              new Set(v).size === v.length &&
+              (q.type !== "single" || v.length <= 1) &&
+              v.every((x) => q.options.some((o) => o.id === x)))
       );
     })
   );
