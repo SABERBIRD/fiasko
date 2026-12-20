@@ -79,6 +79,21 @@ function form(text, fn, ...items) {
   });
   return f;
 }
+// A retro window (docs/design.md, Components): coloured title bar with decorative dots.
+function win(title, color = 1, ...children) {
+  const bar = el("div", el("span", title));
+  bar.className = "tb t" + color;
+  const dots = el("span", el("i"), el("i"), el("i"));
+  dots.className = "dots";
+  dots.setAttribute("aria-hidden", "true");
+  bar.append(dots);
+  const body = el("div", ...children);
+  body.className = "wb";
+  const w = el("section", bar, body);
+  w.className = "w";
+  w.setAttribute("aria-label", title);
+  return w;
+}
 // Fallbacks for Safari before 15.4 and 16 (iOS 15 phones are still common in classrooms).
 function uuid() {
   if (crypto.randomUUID) return crypto.randomUUID();

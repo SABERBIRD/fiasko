@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, readdirSync } from "node:fs";
 mkdirSync("dist", { recursive: true });
 const assets = {};
 for (const [path, file, mime] of [
@@ -52,6 +52,15 @@ assets["/app.js"][1] +=
     .map((f) => readFileSync(f, "utf8"))
     .join("\n");
 assets["/app.js"][1] += "\n" + readFileSync("public/images.js", "utf8");
+// Fonts are binary: stored as base64 with a third "base64" marker, decoded by the Worker.
+for (const file of readdirSync("public/fonts").filter((f) =>
+  f.endsWith(".woff2"),
+))
+  assets["/fonts/" + file] = [
+    "font/woff2",
+    readFileSync("public/fonts/" + file).toString("base64"),
+    "base64",
+  ];
 const shellVersion = createHash("sha256")
   .update(JSON.stringify(assets))
   .digest("hex")

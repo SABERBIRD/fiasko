@@ -83,37 +83,37 @@ Retro computing: pastel "windows" with a dark outline, coloured title bars and a
 
 ### Colour tokens
 
-| Token | Light | Dark | Used for |
-|---|---|---|---|
-| `bg` | gradient `#f6a6c9 → #c9a7f5 → #9fd8f0 → #b7f5d8` with a faint white 48 px grid | gradient `#2a1638 → #1d1a3d → #10283a` with a faint grid | Page background, painted once |
-| `window` | `#ffffff` | `#2a2140` | Window body |
-| `window-soft` | `#f1e2ff` | `#3b2d58` | Secondary buttons, tracks, active tab |
-| `ink` | `#2b1745` | `#f4eaff` | Text |
-| `muted` | `#5b4775` | `#c9b8e4` | Secondary text |
-| `outline` | `#2b1745` | `#05030a` | Borders and hard shadows |
-| `title-1` | `#7b3fe4` | `#7b3fe4` | Title bars (violet) |
-| `title-2` | `#ff2bd6` | `#d61fb4` | Title bars (magenta) |
-| `title-3` | `#14a3a8` | `#118a8f` | Title bars (teal) |
-| `title-4` | `#ffa41b` | `#c97a00` | Title bars (orange) |
-| `primary` | `#ff2bd6` with `#1a1024` text | `#ff5fe0` with `#1a0f26` text | Main button |
-| `selected` | `#ffe1f6` | `#55306e` | Chosen answer option |
-| `logo` | `#7b3fe4` | `#ff8ae8` | «ФІАСКО» wordmark |
-| `danger` | `#b3261e` | `#ff9a8f` | Errors, wrong answers |
-| `notice` | `#ffe58a` with `#5a3a00` text | `#ffd84d` with `#2b1d00` text | Warnings: waiting for review, offline, browser observation mark |
+| Token         | Light                                                                          | Dark                                                     | Used for                                                        |
+| ------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------- | --------------------------------------------------------------- |
+| `bg`          | gradient `#f6a6c9 → #c9a7f5 → #9fd8f0 → #b7f5d8` with a faint white 48 px grid | gradient `#2a1638 → #1d1a3d → #10283a` with a faint grid | Page background, painted once                                   |
+| `window`      | `#ffffff`                                                                      | `#2a2140`                                                | Window body                                                     |
+| `window-soft` | `#f1e2ff`                                                                      | `#3b2d58`                                                | Secondary buttons, tracks, active tab                           |
+| `ink`         | `#2b1745`                                                                      | `#f4eaff`                                                | Text                                                            |
+| `muted`       | `#5b4775`                                                                      | `#c9b8e4`                                                | Secondary text                                                  |
+| `outline`     | `#2b1745`                                                                      | `#05030a`                                                | Borders and hard shadows                                        |
+| `title-1`     | `#7b3fe4`                                                                      | `#7b3fe4`                                                | Title bars (violet)                                             |
+| `title-2`     | `#ff2bd6`                                                                      | `#c81ba8`                                                | Title bars (magenta)                                            |
+| `title-3`     | `#14a3a8`                                                                      | `#0f7f84`                                                | Title bars (teal)                                               |
+| `title-4`     | `#ffa41b`                                                                      | `#c97a00`                                                | Title bars (orange)                                             |
+| `primary`     | `#ff2bd6` with `#1a1024` text                                                  | `#ff5fe0` with `#1a0f26` text                            | Main button                                                     |
+| `selected`    | `#ffe1f6`                                                                      | `#55306e`                                                | Chosen answer option                                            |
+| `logo`        | `#7b3fe4`                                                                      | `#ff8ae8`                                                | «ФІАСКО» wordmark                                               |
+| `danger`      | `#b3261e`                                                                      | `#ff9a8f`                                                | Errors, wrong answers                                           |
+| `notice`      | `#ffe58a` with `#5a3a00` text                                                  | `#ffd84d` with `#2b1d00` text                            | Warnings: waiting for review, offline, browser observation mark |
 
-Title bar text is white or `#1a1024`, whichever gives at least 4.5:1 on that bar.
+Title bar text is white or `#1a1024`, whichever gives at least 4.5:1 on that bar. The dark magenta and teal were darkened slightly in the code so white text on them passes 4.5:1; `look.test.js` checks every pair.
 
 Terminal:
 
-| Token | Light ("printout") | Dark ("amber CRT") |
-|---|---|---|
-| `term-bg` | `#fff4dc` | `#0b0702` |
-| `term-text` | `#7a4300` | `#ffb000` |
-| `term-dim` | `#7f5c28` | `#b07800` |
-| `term-accent` | `#b3261e` | `#ffd36b` |
-| glow | none | `text-shadow: 0 0 5px rgba(255,176,0,.45)` |
-| scan lines | 1 px lines at 7% every 3 px | 1 px lines at 28% every 3 px |
-| edge | 1 px inset line | inset vignette |
+| Token         | Light ("printout")          | Dark ("amber CRT")                         |
+| ------------- | --------------------------- | ------------------------------------------ |
+| `term-bg`     | `#fff4dc`                   | `#0b0702`                                  |
+| `term-text`   | `#7a4300`                   | `#ffb000`                                  |
+| `term-dim`    | `#7f5c28`                   | `#b07800`                                  |
+| `term-accent` | `#b3261e`                   | `#ffd36b`                                  |
+| glow          | none                        | `text-shadow: 0 0 5px rgba(255,176,0,.45)` |
+| scan lines    | 1 px lines at 7% every 3 px | 1 px lines at 28% every 3 px               |
+| edge          | 1 px inset line             | inset vignette                             |
 
 ### Type
 
