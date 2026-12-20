@@ -1,10 +1,17 @@
-const link = location.hash.slice(1);
+// The learner's page (docs/design.md, Question blocks; docs/encryption.md).
+// Answers are recorded locally first, sealed to the teacher's public key and
+// sent over the class socket or, failing that, over HTTP.
+const hashParts = parseRunLink(location.hash);
+const link = hashParts.link;
 const storageKey = "fiasko:" + link;
 let token,
+  attemptKeyRaw,
   db,
   local,
   view,
-  clock,
+  bundle,
+  publicKey,
+  clockBase,
   busy = false,
   stopped = false,
   locked = false;
@@ -12,15 +19,21 @@ let segment = uuid(),
   seq = 0,
   dirty = false,
   remaining,
-  editor,
+  card,
   network;
-const timer = el("strong"),
-  indicator = el("p");
-indicator.setAttribute("role", "status");
-// One WebSocket to the class (room.js, docs/architecture.md). It carries the
-// same request bodies as HTTP; whenever it is closed or slow, the request goes
-// over HTTP instead, so a bad network never blocks the test. Everything stays
-// recorded locally first, as before.
+const indicator = h("p", {
+  role: "status",
+  class: "mut mono",
+  style: "font-size: .8rem",
+});
+const timer = h("span", {
+  class: "crt",
+  style: "padding: 4px 10px; font-size: 1.1rem",
+  "aria-live": "off",
+});
+const sealedAnswers = new Map(); // qid -> {json, box}
+
+// ---- One WebSocket to the class (room.js), HTTP as the fallback ----
 const channel = {
   ws: null,
   open: false,
@@ -46,7 +59,6 @@ function connect() {
   ws.onopen = () => {
     channel.open = true;
     channel.tries = 0;
-    // Answered by the server without waking the class object.
     channel.ping = setInterval(
       () => ws.readyState === 1 && ws.send("ping"),
       45000,
@@ -69,7 +81,6 @@ function connect() {
     Object.assign(channel, { ws: null, open: false });
     for (const done of [...channel.waiting.values()]) done(null);
     if (stopped) return;
-    // Back off with jitter so a whole class does not reconnect at once.
     channel.tries++;
     const wait =
       Math.min(30000, 1000 * 2 ** Math.min(channel.tries, 5)) *
@@ -83,9 +94,9 @@ function connect() {
 function viaLink(data) {
   return new Promise((resolve) => {
     const id = ++channel.id;
-    const timer = setTimeout(() => done(null), 12000);
+    const t = setTimeout(() => done(null), 12000);
     function done(m) {
-      clearTimeout(timer);
+      clearTimeout(t);
       channel.waiting.delete(id);
       resolve(m);
     }
@@ -112,26 +123,31 @@ async function request(route, data) {
       method: "POST",
       body: JSON.stringify(data),
       credentials: "omit",
-      signal: timeoutSignal(12000),
+      signal: timeoutSignal(15000),
     });
   } catch {
     throw Error("Немає зв’язку. Дані ще не отримано.");
   }
-  const result = await res.json();
-  if (!res.ok) throw Object.assign(Error(result.error), { code: res.status });
+  const result = await res.json().catch(() => ({}));
+  if (!res.ok)
+    throw Object.assign(Error(result.error || "Помилка сервера."), {
+      code: res.status,
+    });
   return result;
 }
+
+// ---- Local storage on the device ----
+let storageFailed = false;
 function storageWarning() {
   if (!storageFailed && local && !stopped) schedule(400);
   storageFailed = true;
-  status.textContent =
-    "Локальне збереження недоступне. Не закривайте сторінку.";
+  say("Локальне збереження недоступне. Не закривайте сторінку.");
 }
 function transaction(mode, fn) {
   return new Promise((resolve, reject) => {
     const t = db.transaction("drafts", mode);
-    const request = fn(t.objectStore("drafts"));
-    t.oncomplete = () => resolve(request.result);
+    const r = fn(t.objectStore("drafts"));
+    t.oncomplete = () => resolve(r.result);
     t.onabort = () => reject(t.error);
   });
 }
@@ -143,14 +159,28 @@ async function persist() {
     storageWarning();
   }
 }
+
+// ---- Recording ----
+function now() {
+  return view.now + performance.now() - clockBase;
+}
+function currentItem() {
+  return view.plan[local.position];
+}
 function record(kind, payload = {}) {
-  if (!view || !local || locked || stopped) return;
+  if (!view?.plan || !local || locked || stopped) return;
+  if (
+    bundle &&
+    bundle.record === false &&
+    !["start", "resume", "submit", "timeout"].includes(kind)
+  )
+    return;
   local.events.push({
     seq: ++seq,
     segment,
     ms: Math.round(performance.now()),
     elapsed: Math.max(0, Math.round(now() - (view.started ?? view.now))),
-    q: view.items[local.position].id,
+    q: currentItem()?.id,
     kind,
     ...payload,
   });
@@ -161,17 +191,14 @@ function record(kind, payload = {}) {
     ];
   local.seq = seq;
   local.dirty = true;
-  if (storageFailed && !busy && !failures) schedule(400);
   dirty = true;
   persist();
   if (!storageFailed) planSend(kind);
 }
 // Send when something real happened: an answer a few seconds after the last
-// change (at most every 10 s while typing), leaving the tab and finishing at
-// once. Moving between questions, selections and the mouse are recorded and
-// travel with the next send.
+// change (at most every 10 s while typing), leaving the tab and finishing at once.
 const sendNow = new Set(["submit", "timeout"]),
-  sendSoon = new Set(["edit", "toggle", "clear"]);
+  sendSoon = new Set(["edit", "toggle", "clear", "point"]);
 let firstUnsent = 0;
 function planSend(kind) {
   if (stopped || failures) return;
@@ -193,22 +220,15 @@ function browserProfile({ scope, history }) {
     const prefix = "fiasko-profile:";
     for (const old of Object.keys(localStorage).filter((k) =>
       k.startsWith(prefix),
-    )) {
+    ))
       if (JSON.parse(localStorage.getItem(old))?.expires <= Date.now())
         localStorage.removeItem(old);
-    }
     const key = prefix + scope;
     let entry = JSON.parse(localStorage.getItem(key));
     if (!entry || entry.expires <= Date.now()) {
       const expiry = new Date();
-      if (history) {
-        const day = expiry.getUTCDate();
-        expiry.setUTCDate(1);
-        expiry.setUTCMonth(expiry.getUTCMonth() + 6);
-        const last = new Date(expiry);
-        last.setUTCMonth(last.getUTCMonth() + 1, 0);
-        expiry.setUTCDate(Math.min(day, last.getUTCDate()));
-      } else expiry.setUTCDate(expiry.getUTCDate() + 1);
+      if (history) expiry.setUTCMonth(expiry.getUTCMonth() + 6);
+      else expiry.setUTCDate(expiry.getUTCDate() + 1);
       entry = { profile: uuid(), expires: +expiry };
       localStorage.setItem(key, JSON.stringify(entry));
     }
@@ -217,31 +237,139 @@ function browserProfile({ scope, history }) {
     return {};
   }
 }
+
+// ---- Pictures: kept sealed on the device, opened as they arrive ----
+const pictureBytes = new Map(); // id -> Uint8Array received so far
+const pictureTotal = new Map();
+async function studentBytes(id, from) {
+  if (!pictureBytes.has(id) && db) {
+    const saved = await transaction("readonly", (s) =>
+      s.get("image:" + token + ":" + id),
+    ).catch(() => null);
+    if (saved) {
+      pictureBytes.set(id, saved);
+      pictureTotal.set(id, saved.length);
+    }
+  }
+  const have = pictureBytes.get(id) ?? new Uint8Array(0);
+  if (pictureTotal.get(id) === have.length && have.length)
+    return { bytes: have.subarray(from), total: have.length };
+  if (have.length > from)
+    return {
+      bytes: have.subarray(from),
+      total: pictureTotal.get(id) ?? Infinity,
+    };
+  const res = await fetch("/api/attempt", {
+    method: "POST",
+    credentials: "omit",
+    body: JSON.stringify({ token, media: id, from: have.length }),
+    signal: timeoutSignal(30000),
+  });
+  if (!res.ok) throw Error("Зображення недоступне.");
+  const total = +res.headers.get("X-Total-Length");
+  const part = new Uint8Array(await res.arrayBuffer());
+  const all = new Uint8Array(have.length + part.length);
+  all.set(have);
+  all.set(part, have.length);
+  pictureBytes.set(id, all);
+  pictureTotal.set(id, total);
+  if (all.length >= total && db)
+    transaction("readwrite", (s) =>
+      s.put(all, "image:" + token + ":" + id),
+    ).catch(() => {});
+  return { bytes: all.subarray(from), total };
+}
+async function preloadPictures() {
+  const ids = [...new Set(view.plan.flatMap((p) => p.media))];
+  for (const id of ids) {
+    for (let wait = 1000; !stopped; wait = Math.min(30000, wait * 2)) {
+      try {
+        let got = await studentBytes(id, 0);
+        while (pictureBytes.get(id).length < got.total)
+          got = await studentBytes(id, pictureBytes.get(id).length);
+        break;
+      } catch {
+        await new Promise((r) => setTimeout(r, wait));
+      }
+    }
+  }
+}
+async function clearPictures() {
+  pictureBytes.clear();
+  const prefix = "image:" + token + ":";
+  if (db)
+    await transaction("readwrite", (s) =>
+      s.delete(IDBKeyRange.bound(prefix, prefix + "~")),
+    ).catch(() => {});
+}
+
+// ---- Screens ----
+function phone(...children) {
+  section.replaceChildren(h("div", { class: "phone" }, ...children));
+}
+function topBar(withTimer = true) {
+  return h(
+    "div",
+    { class: "row", style: "justify-content: space-between; min-height: 40px" },
+    h("span", { class: "logo", style: "font-size: .9rem" }, "ФІАСКО"),
+    withTimer
+      ? timer
+      : h(
+          "span",
+          { class: "mut mono", style: "font-size: .8rem" },
+          bundle?.name ?? "",
+        ),
+  );
+}
 async function join() {
-  const { roster, name, policy } = await request("join", { link });
-  const names = el("select");
-  names.add(new Option("Оберіть ім’я", ""));
-  for (const s of roster) names.add(new Option(s.label, s.seat));
-  section.replaceChildren(
-    el("h1", name),
-    form(
-      "Підтвердити ім’я",
-      async () => {
-        if (!names.value) throw Error("Виберіть своє ім’я.");
-        if (!confirm("Ви обрали " + names.selectedOptions[0].text + "?"))
-          return;
-        const data = await request("join", { link, seat: names.value });
-        token = data.token;
-        profileInfo = browserProfile(policy);
-        try {
-          localStorage.setItem(storageKey, token);
-        } catch {
-          storageWarning();
-        }
-        await resume();
-      },
-      label("Ваше ім’я", names),
+  const first = await request("join", { link });
+  bundle = await openStudentBundle(
+    hashParts.runKey,
+    first.student,
+    hashParts.fingerprint,
+  );
+  const names = h("div", {
+    class: "choices",
+    role: "radiogroup",
+    "aria-label": "Ваше ім’я",
+  });
+  let seat = null;
+  for (const s of bundle.roster) {
+    const input = h("input", { type: "radio", name: "who", value: s.seat });
+    input.onchange = () => (seat = s.seat);
+    names.append(h("label", { class: "choice" }, input, s.label));
+  }
+  const confirmButton = button(
+    "Це я",
+    async () => {
+      if (!seat) throw Error("Виберіть своє ім’я.");
+      publicKey = await importPublicKey(bundle.publicKey);
+      const k = await newAttemptKey(publicKey);
+      const data = await request("join", { link, seat, key: k.box });
+      token = data.token;
+      attemptKeyRaw = k.raw;
+      if (bundle.observe) profileInfo = browserProfile(first.policy);
+      try {
+        localStorage.setItem(storageKey, JSON.stringify({ token, key: k.raw }));
+      } catch {
+        storageWarning();
+      }
+      await resume();
+    },
+    true,
+  );
+  phone(
+    topBar(false),
+    win(
+      "хто ви?",
+      1,
+      h("div", { style: "max-height: 60vh; overflow: auto" }, names),
+      muted(
+        "Учитель побачить ваші відповіді і те, як ви їх писали: набір тексту, копіювання й вставку, вихід із вкладки.",
+      ),
     ),
+    h("div", { style: "flex: 1" }),
+    confirmButton,
   );
 }
 async function handover() {
@@ -252,12 +380,12 @@ async function handover() {
   }
   if (
     !confirm(
-      "Завершити доступ із цього браузера? Для повернення потрібен учитель. Незбережена робота залишиться окремо.",
+      "Завершити доступ із цього браузера? Для повернення потрібен учитель.",
     )
   )
     return;
   stopped = true;
-  await clearImages();
+  await clearPictures();
   try {
     localStorage.removeItem(storageKey);
   } catch {
@@ -265,41 +393,137 @@ async function handover() {
   }
   location.reload();
 }
-function exitButton() {
-  return button("Передати пристрій", handover);
-}
-function now() {
-  return view.now + performance.now() - clock;
-}
-function showReceipt(data) {
-  stopped = true;
-  clearImages();
-  clearInterval(remaining);
-  clearInterval(network);
-  const c = data.counts;
-  section.replaceChildren(
-    el("h1", "Роботу прийнято"),
-    el("p", "Квитанція " + data.receipt),
-  );
-  if (data.late)
-    section.append("Час вичерпано. Пізні зміни передано вчителю окремо.");
-  if (c)
-    section.append(
+function waiting(data) {
+  const first = (
+    bundle?.roster.find((r) => r.seat === data.seat)?.label ?? ""
+  ).split(" ")[0];
+  phone(
+    topBar(false),
+    win(
+      data.state === "pending" ? "чекаємо вчителя" : "чекаємо початку",
+      3,
+      h(
+        "p",
+        { style: "font-size: 1.4rem; font-weight: 700" },
+        first ? "Привіт, " + first + "!" : "Привіт!",
+      ),
       el(
         "p",
-        `Правильні: ${c.correct} · Неправильні: ${c.incorrect} · Пропущені: ${c.blank} · Очікують перевірки: ${c.pending}`,
+        data.state === "pending"
+          ? "Учитель має підтвердити, що це ваш пристрій."
+          : "Тест почнеться, коли вчитель натисне «Почати».",
       ),
-    );
-  section.append(
-    button("Перевірити повторне відкриття", () => location.reload()),
-    exitButton(),
+      bundle
+        ? muted(
+            countText(
+              Object.keys(bundle.items).length,
+              "питання",
+              "питання",
+              "питань",
+            ),
+          )
+        : null,
+    ),
+    h("div", { style: "flex: 1" }),
+    button("Це не я", handover),
   );
+}
+async function showReceipt(data) {
+  stopped = true;
+  clearPictures();
+  clearInterval(remaining);
+  clearInterval(network);
+  let counts = null;
+  if (data.summary && attemptKeyRaw)
+    try {
+      counts = (
+        await open(
+          await importAesKey(attemptKeyRaw),
+          data.summary,
+          summaryPlace(data.id ?? local?.id ?? view?.id),
+        )
+      ).counts;
+    } catch {}
+  const name =
+    bundle?.roster.find((r) => r.seat === (view?.seat ?? data.seat))?.label ??
+    "";
+  phone(
+    topBar(false),
+    win(
+      "роботу прийнято",
+      3,
+      h(
+        "p",
+        {
+          class: "timer",
+          style: "font-size: 2.5rem; text-align: center; padding: 10px 0",
+        },
+        "✓",
+      ),
+      h(
+        "p",
+        { style: "text-align: center; font-weight: 700; font-size: 1.25rem" },
+        "Роботу прийнято",
+      ),
+      h(
+        "p",
+        { class: "mut", style: "text-align: center" },
+        [name, data.submitted ? timeOf(data.submitted) : ""]
+          .filter(Boolean)
+          .join(" · "),
+      ),
+      h(
+        "div",
+        { class: "crt" },
+        el(
+          "p",
+          "квитанція ",
+          h(
+            "span",
+            { class: "hi" },
+            String(data.receipt ?? "")
+              .slice(0, 6)
+              .toUpperCase(),
+          ),
+        ),
+        counts
+          ? el(
+              "p",
+              "правильно ........ ",
+              h("span", { class: "hi" }, String(counts.correct)),
+            )
+          : null,
+        counts ? el("p", "неправильно ...... " + counts.incorrect) : null,
+        counts && counts.pending
+          ? el("p", "перевірить учитель " + counts.pending)
+          : null,
+      ),
+      data.late
+        ? el("p", "Час вичерпано. Пізні зміни передано вчителю окремо.")
+        : null,
+      h(
+        "p",
+        { style: "text-align: center" },
+        "Оцінку поставить учитель. Сторінку можна закрити.",
+      ),
+    ),
+  );
+  // The teacher's page sends the count of right answers a little later, if the
+  // test shows it. Ask a few times, slowly.
+  if (!data.summary && token && (data.polls ?? 0) < 20)
+    setTimeout(async () => {
+      const next = await request("attempt", { token }).catch(() => null);
+      if (next?.state === "done")
+        showReceipt({ ...next, polls: (data.polls ?? 0) + 1 });
+      else showReceipt({ ...data, polls: (data.polls ?? 0) + 1 });
+    }, 30000);
   if (local) {
     local = {
-      version: 2,
+      version: 3,
       delivered: true,
       expires: Date.now() + 86400000,
       generation: local.generation,
+      id: local.id,
       events: local.events,
       chunk: local.chunk,
     };
@@ -307,13 +531,14 @@ function showReceipt(data) {
   }
 }
 function tick() {
-  if (stopped || !local) return;
+  if (stopped || !local || !view?.deadline) return;
   const seconds = Math.max(0, Math.ceil((view.deadline - now()) / 1000));
   timer.textContent =
-    "Залишилося " +
-    Math.floor(seconds / 60) +
-    ":" +
-    String(seconds % 60).padStart(2, "0");
+    Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+  timer.setAttribute(
+    "aria-label",
+    "Залишилося " + Math.floor(seconds / 60) + " хв " + (seconds % 60) + " с",
+  );
   if (!seconds && !locked) freeze("timeout");
 }
 function freeze(intent) {
@@ -321,16 +546,16 @@ function freeze(intent) {
   record(intent);
   local.intent = intent;
   locked = true;
-  editor.disabled = true;
   indicator.textContent = "Роботу зафіксовано. Очікуємо підтвердження.";
   persist();
+  render();
   sync();
 }
 function checkpoint() {
-  if (stopped || locked || !local || !editor) return;
+  if (stopped || locked || !local) return;
   const snapshot = JSON.stringify(local.draft);
-  if (JSON.stringify(snapshot).length <= 79000) {
-    const input = editor.querySelector("textarea");
+  if (snapshot.length <= 79000) {
+    const input = section.querySelector("textarea");
     record("snapshot", {
       snapshot,
       state: document.visibilityState,
@@ -339,217 +564,397 @@ function checkpoint() {
     });
   }
 }
-function question() {
+
+// ---- One question per screen ----
+const colours = [1, 2, 3, 4];
+let colourIndex = Math.floor(Math.random() * 4);
+function hint(text) {
+  return h("p", { class: "mut mono", style: "font-size: .8rem" }, text);
+}
+function render() {
   const index = local.position,
-    q = view.items[index],
-    answer = () => local.draft[q.id];
-  const controls = el("div");
+    p = view.plan[index],
+    q = bundle.items[p.id];
+  const answer = () => local.draft[p.id];
+  const disabled = locked || (!view.edit && index < local.furthest);
   function update(value, event) {
-    if (locked) return;
-    local.draft[q.id] = value;
+    if (disabled) return;
+    if (
+      value == null ||
+      (Array.isArray(value) && !value.length) ||
+      value === ""
+    )
+      delete local.draft[p.id];
+    else local.draft[p.id] = value;
     record(event.kind, event);
     indicator.textContent = "Є зміни для надсилання.";
   }
+  const body = [];
+  const prompt = h(
+    "h1",
+    { class: "prompt", style: "font-size: 1.25rem", "data-part": "prompt" },
+    q.prompt,
+  );
+  body.push(prompt);
+  if (q.image && q.type !== "point")
+    body.push(pictureFrame(q.image, studentBytes));
   if (q.type === "written") {
-    const input = field(answer(), "textarea");
-    input.rows = 8;
-    input.maxLength = 20000;
-    input.dataset.part = "answer";
-    let hint,
+    body.push(hint("Напишіть відповідь"));
+    const input = h("textarea", {
+      rows: "7",
+      maxlength: "20000",
+      "aria-label": "Ваша відповідь",
+      "data-part": "answer",
+      disabled,
+    });
+    input.value = answer() ?? "";
+    let source,
       composing = false;
-    input.oncompositionstart = () => {
-      composing = true;
-    };
-    input.oncompositionend = () => {
-      composing = false;
-    };
+    input.oncompositionstart = () => (composing = true);
+    input.oncompositionend = () => (composing = false);
     input.onpaste = () => {
-      hint = "insertFromPaste";
-      setTimeout(() => {
-        if (hint === "insertFromPaste") hint = null;
-      }, 0);
+      source = "insertFromPaste";
+      setTimeout(() => source === "insertFromPaste" && (source = null), 0);
     };
     input.onbeforeinput = (e) => {
-      if (hint !== "insertFromPaste") hint = e.inputType || hint;
+      if (source !== "insertFromPaste") source = e.inputType || source;
     };
     input.oninput = (e) => {
-      const value = input.value;
-      if (value === (answer() ?? "")) {
-        hint = null;
-        return;
-      }
+      const before = answer() ?? "",
+        value = input.value;
+      if (value === before) return;
       update(value, {
-        before: (answer() ?? "").length,
+        before: before.length,
         kind: "edit",
-        ...replacement(answer() ?? "", value),
+        ...replacement(before, value),
         source:
-          hint === "insertFromPaste" || e.inputType === "insertFromPaste"
+          source === "insertFromPaste" || e.inputType === "insertFromPaste"
             ? "paste"
             : e.inputType ||
-              hint ||
+              source ||
               (composing ? "insertCompositionText" : "unknown"),
       });
-      hint = null;
+      source = null;
     };
-    controls.append(label("Ваша відповідь", input));
+    body.push(input);
+  } else if (q.type === "point") {
+    body.push(
+      pointPicker(q, answer(), disabled, (pt) =>
+        update(pt, { kind: "point", x: pt.x, y: pt.y }),
+      ),
+    );
   } else {
-    for (const o of q.options) {
-      const input = field("", "checkbox");
-      if (q.type === "single") {
-        input.type = "radio";
-        input.name = "answer";
-      }
-      input.checked = !!answer()?.includes(o.id);
-      input.onchange = () =>
-        update(
-          [...controls.querySelectorAll("input")].flatMap((x, i) =>
-            x.checked ? [q.options[i].id] : [],
-          ),
-          { kind: "toggle", option: o.id, checked: input.checked },
+    const multi = q.type === "multiple";
+    body.push(
+      hint(
+        multi ? "Оберіть усі правильні відповіді" : "Оберіть одну відповідь",
+      ),
+    );
+    const list = h("div", { class: "choices" });
+    for (const oid of p.options) {
+      const o = q.options.find((x) => x.id === oid);
+      if (!o) continue;
+      const input = h("input", {
+        type: multi ? "checkbox" : "radio",
+        name: "answer",
+        checked: !!answer()?.includes(o.id),
+        disabled,
+      });
+      input.onchange = () => {
+        const picked = [...list.querySelectorAll("input")].flatMap((x, i) =>
+          x.checked ? [p.options[i]] : [],
         );
-      const text = el("span", o.text, studentImage(o));
-      text.dataset.part = "o:" + o.id;
-      controls.append(label(text, input));
+        update(picked, {
+          kind: "toggle",
+          option: o.id,
+          checked: input.checked,
+        });
+        list
+          .querySelectorAll(".choice")
+          .forEach((c) =>
+            c.classList.toggle("on", c.querySelector("input").checked),
+          );
+      };
+      list.append(
+        h(
+          "label",
+          { class: "choice" + (input.checked ? " on" : "") },
+          input,
+          o.image
+            ? h(
+                "span",
+                { style: "width: 64px; flex-shrink: 0" },
+                pictureFrame(o.image, studentBytes),
+              )
+            : null,
+          h("span", { "data-part": "o:" + o.id }, o.text),
+        ),
+      );
     }
+    body.push(list);
   }
-  const nav = row();
-  function move(to, jump = false) {
+  body.push(indicator);
+  const colour = colours[colourIndex % 4];
+  card = win(
+    "питання " + (index + 1) + " з " + view.plan.length,
+    colour,
+    ...body,
+  );
+  const move = (to, jump = false) => {
     local.position = to;
     local.furthest = Math.max(local.furthest, to);
+    colourIndex++;
     record(jump ? "jump" : to > index ? "next" : "previous");
-    question();
-  }
-  if (view.back && index > 0)
-    nav.append(button("Назад", () => move(index - 1)));
-  if (index + 1 < view.items.length)
-    nav.append(button("Далі", () => move(index + 1), true));
-  if (view.back && view.items.length > 1) {
-    const jump = el("select");
-    view.items.forEach((item, i) =>
-      jump.add(new Option(String(i + 1), String(i))),
-    );
-    jump.value = index;
-    jump.onchange = () => move(+jump.value, true);
-    nav.append(label("До питання", jump));
-  }
-  const clear = button("Очистити відповідь", () => {
-    update(q.type === "written" ? "" : [], { kind: "clear" });
-    question();
-  });
-  if (!view.edit && index < local.furthest) {
-    controls
-      .querySelectorAll("input,textarea")
-      .forEach((x) => (x.disabled = true));
-    clear.disabled = true;
-  }
-  const prompt = el("h2", q.prompt);
-  prompt.dataset.part = "prompt";
-  editor.replaceChildren(
-    el("p", `Питання ${index + 1} з ${view.items.length}`),
-    prompt,
-    studentImage(q),
-    controls,
-    clear,
-    nav,
-    button("Здати роботу", () => {
-      if (confirm("Здати роботу остаточно?")) freeze("submit");
-    }),
+    render();
+    window.scrollTo(0, 0);
+  };
+  const navRow = h(
+    "div",
+    { class: "row", style: "flex-wrap: nowrap" },
+    view.back && index > 0
+      ? button("Назад", () => move(index - 1), false, { style: "flex: 1" })
+      : h("span", { style: "flex: 1" }),
+    index + 1 < view.plan.length
+      ? button("Далі", () => move(index + 1), true, { style: "flex: 1" })
+      : h("span", { style: "flex: 1" }),
   );
-  record("open");
+  phone(
+    topBar(true),
+    offlineNote,
+    card,
+    h("div", { style: "flex: 1" }),
+    h(
+      "div",
+      { class: "foot" },
+      navRow,
+      locked
+        ? null
+        : button(
+            "Здати роботу",
+            () => confirm("Здати роботу остаточно?") && freeze("submit"),
+          ),
+    ),
+  );
 }
+// Point on a picture: zoom with + and −, drag to pan on touch, a tap puts the
+// mark; with a mouse the zoomed picture follows the pointer the other way;
+// arrow keys pan and Enter marks the centre.
+function pointPicker(q, value, disabled, done) {
+  const at = { zoom: 1, x: 0.5, y: 0.5 }; // zoom and transform origin, 0..1
+  const frame = pictureFrame(q.image, studentBytes);
+  const pin = h("div", { class: "pin", "aria-hidden": "true" });
+  frame.append(pin);
+  const box = h(
+    "div",
+    {
+      class: "pan",
+      tabindex: "0",
+      role: "application",
+      "aria-label":
+        "Картинка. Стрілки посувають, Enter ставить позначку в центрі.",
+    },
+    frame,
+  );
+  const tip = hint("");
+  function apply() {
+    at.x = Math.min(1, Math.max(0, at.x));
+    at.y = Math.min(1, Math.max(0, at.y));
+    frame.style.transformOrigin = `${at.x * 100}% ${at.y * 100}%`;
+    frame.style.transform = `scale(${at.zoom})`;
+    pin.hidden = !value;
+    if (value)
+      pin.style.cssText = `left: ${value.x * 100}%; top: ${value.y * 100}%; transform: translate(-50%, -100%) scale(${1 / at.zoom})`;
+    tip.textContent = disabled
+      ? ""
+      : value
+        ? "Позначку поставлено. Торкніться ще раз, щоб змінити."
+        : "Торкніться, щоб поставити позначку. Тягніть пальцем, щоб посунути картинку.";
+  }
+  function place(clientX, clientY) {
+    if (disabled) return;
+    const r = frame.getBoundingClientRect(); // already scaled
+    value = {
+      x: Math.min(1, Math.max(0, (clientX - r.left) / r.width)),
+      y: Math.min(1, Math.max(0, (clientY - r.top) / r.height)),
+    };
+    done(value);
+    apply();
+  }
+  // Moving the shown part by a share of the box moves the origin by share/(zoom-1).
+  const shift = (share) => (at.zoom > 1 ? share / (at.zoom - 1) : 0);
+  let drag = null;
+  box.onpointerdown = (e) => {
+    drag = {
+      x: e.clientX,
+      y: e.clientY,
+      ox: at.x,
+      oy: at.y,
+      moved: false,
+      mouse: e.pointerType === "mouse",
+    };
+    if (!drag.mouse) box.setPointerCapture?.(e.pointerId);
+  };
+  box.onpointermove = (e) => {
+    const r = box.getBoundingClientRect();
+    if (e.pointerType === "mouse") {
+      // Inverse hover pan: pointing at an edge shows that edge.
+      if (at.zoom > 1) {
+        at.x = (e.clientX - r.left) / r.width;
+        at.y = (e.clientY - r.top) / r.height;
+        apply();
+      }
+      return;
+    }
+    if (!drag) return;
+    const dx = (e.clientX - drag.x) / r.width,
+      dy = (e.clientY - drag.y) / r.height;
+    if (Math.abs(dx) + Math.abs(dy) > 0.03) drag.moved = true;
+    at.x = drag.ox - shift(dx);
+    at.y = drag.oy - shift(dy);
+    apply();
+  };
+  box.onpointerup = (e) => {
+    if (drag && !drag.moved) place(e.clientX, e.clientY);
+    drag = null;
+  };
+  box.onpointercancel = () => (drag = null);
+  box.onkeydown = (e) => {
+    const step = shift(0.15) || 0;
+    if (e.key === "ArrowLeft") at.x -= step;
+    else if (e.key === "ArrowRight") at.x += step;
+    else if (e.key === "ArrowUp") at.y -= step;
+    else if (e.key === "ArrowDown") at.y += step;
+    else if (e.key === "Enter" && !disabled) {
+      // The centre of the part that is shown.
+      value = {
+        x: at.x * (1 - 1 / at.zoom) + 0.5 / at.zoom,
+        y: at.y * (1 - 1 / at.zoom) + 0.5 / at.zoom,
+      };
+      done(value);
+    } else return;
+    e.preventDefault();
+    apply();
+  };
+  const zoom = (factor) => () => {
+    at.zoom = Math.min(4, Math.max(1, at.zoom * factor));
+    apply();
+  };
+  apply();
+  return el(
+    "div",
+    h(
+      "div",
+      { class: "pan-wrap" },
+      box,
+      h(
+        "div",
+        { class: "zoom" },
+        button("+", zoom(1.5), false, { "aria-label": "Збільшити" }),
+        button("−", zoom(1 / 1.5), false, { "aria-label": "Зменшити" }),
+      ),
+    ),
+    tip,
+  );
+}
+const offlineNote = h(
+  "div",
+  {
+    class: "chip warn",
+    style: "justify-content: center; padding: 6px 8px; white-space: normal",
+    hidden: true,
+  },
+  "Немає інтернету. Відповіді збережені на телефоні й відправляться самі.",
+);
+
 function display(data, offline = false) {
   if (stopped) return;
   if (data.state === "done") return showReceipt(data);
-  if (data.state === "pending" || data.state === "waiting") {
-    section.replaceChildren(
-      el(
-        "h1",
-        data.state === "pending"
-          ? "Очікуємо підтвердження вчителя"
-          : "Очікуємо початку",
-      ),
-      data.label || "",
-      exitButton(),
-    );
-    return;
-  }
+  if (data.state === "pending" || data.state === "waiting")
+    return waiting(data);
   const extended = view && data.deadline > view.deadline;
-  view = data;
-  loadImages(data.items);
-  clock = performance.now();
-  if (!local) {
+  view = { ...view, ...data };
+  clockBase = performance.now();
+  if (!local)
     local = {
-      version: 1,
+      version: 3,
       id: data.id,
       generation: data.generation,
       revision: data.revision,
-      draft: data.draft,
+      draft: {},
       position: data.position,
       furthest: data.furthest,
       events: [],
       intent: null,
     };
-  }
-  const { draft, ...safe } = data;
+  const { draft, student, ...safe } = view;
   local.snapshot = safe;
   local.anchor = Date.now();
-  if (!editor) {
-    editor = el("fieldset");
-    section.replaceChildren(
-      row(el("h1", data.label), timer),
-      indicator,
-      imageStatus,
-      editor,
-      button("Синхронізувати", sync),
-      exitButton(),
-    );
+  if (!card) {
     locked = !!local.intent;
-    editor.disabled = locked;
     record(
       offline ? "resume" : "start",
       navigator.webdriver ? { automation: true } : {},
     );
     record("visibility", { state: document.visibilityState });
     checkpoint();
-    question();
+    render();
     remaining = setInterval(tick, 250);
     const sampling = setInterval(
       () => (stopped ? clearInterval(sampling) : checkpoint()),
       60000,
     );
+    preloadPictures();
   }
   if (extended && !locked) record("extension", { deadline: data.deadline });
   if (!offline && local.intent === "timeout" && data.deadline > now()) {
     local.intent = null;
     locked = false;
-    editor.disabled = false;
     record("extension");
+    render();
   }
   tick();
 }
+
+// ---- Sending ----
 let failures = 0,
   followUp = false,
-  historyBusy = false,
-  storageFailed = false;
+  historyBusy = false;
 function schedule(delay) {
   clearTimeout(network);
   if (!stopped) network = setTimeout(sync, delay);
 }
-function snapshot() {
+async function sealedDraft() {
+  const out = {};
+  for (const [qid, value] of Object.entries(local.draft)) {
+    const json = JSON.stringify(value);
+    const cached = sealedAnswers.get(qid) ?? local.boxes?.[qid];
+    // An unchanged answer keeps its box: the server checks locked answers by it.
+    if (cached?.json === json) out[qid] = cached.box;
+    else {
+      const box = await sealAnswer(publicKey, local.id, qid, value);
+      sealedAnswers.set(qid, { json, box });
+      out[qid] = box;
+    }
+  }
+  local.boxes = Object.fromEntries([...sealedAnswers]);
+  return out;
+}
+async function snapshot() {
   return {
-    version: 2,
+    version: 3,
     batch: uuid(),
     generation: local.generation,
     revision: local.revision,
     position: local.position,
     furthest: local.furthest,
-    draft: JSON.parse(JSON.stringify(local.draft)),
+    draft: await sealedDraft(),
+    plain: JSON.stringify(local.draft),
     submit: local.intent === "submit",
     seq: local.seq ?? 0,
   };
 }
 async function sendHistory() {
-  if (historyBusy || !local) return;
+  if (historyBusy || !local || !publicKey) return;
   if (local.delivered && local.expires <= Date.now()) {
     if (db)
       await transaction("readwrite", (s) => s.delete(token)).catch(
@@ -565,7 +970,7 @@ async function sendHistory() {
           count = 0;
         for (const e of local.events) {
           const length = JSON.stringify(e).length;
-          if (size + length > 80000 || count === 200) break;
+          if (size + length > 60000 || count === 200) break;
           size += length;
           count++;
         }
@@ -577,12 +982,20 @@ async function sendHistory() {
         await persist();
       }
       const { count, batch } = local.chunk;
+      const events = local.events.slice(0, count);
       const res = await request("attempt", {
         token,
         history: true,
         generation: local.generation,
         batch,
-        events: local.events.slice(0, count),
+        first: events[0].seq,
+        last: events[events.length - 1].seq,
+        gap: events.some((e) => ["gap", "offline", "resume"].includes(e.kind)),
+        box: await sealTo(
+          publicKey,
+          { events },
+          historyPlace(local.id, local.generation, batch),
+        ),
       });
       if (res.batch !== batch) return;
       local.events.splice(0, count);
@@ -597,6 +1010,19 @@ async function sendHistory() {
     historyBusy = false;
   }
 }
+async function needBundle(data) {
+  if (bundle || data.state !== "active") return data;
+  const full = data.student
+    ? data
+    : await request("attempt", { token, full: true });
+  bundle = await openStudentBundle(
+    hashParts.runKey,
+    full.student,
+    hashParts.fingerprint,
+  );
+  publicKey = await importPublicKey(bundle.publicKey);
+  return { ...data, ...full };
+}
 async function sync() {
   if (stopped) return;
   if (busy) {
@@ -608,26 +1034,25 @@ async function sync() {
   firstUnsent = 0;
   connect();
   try {
-    if (local && !local.pending && (dirty || local.intent)) {
-      local.pending = snapshot();
+    if (local && publicKey && !local.pending && (dirty || local.intent)) {
+      local.pending = await snapshot();
       await persist();
     }
     const sent = local?.pending;
+    const { plain, seq: sentSeq, ...body } = sent ?? {};
     let data = await request("attempt", {
       token,
       ...profileInfo,
-      ...(sent ?? { heartbeat: !!view }),
+      ...(sent ? body : { heartbeat: !!view, full: !bundle }),
     });
     if (stopped) return;
     if (data.state !== "pending") profileInfo = {};
+    data = await needBundle(data);
     if (data.state === "done") {
       locked = true;
-      if (editor) editor.disabled = true;
-      if (
-        local &&
-        JSON.stringify(local.draft) !== JSON.stringify(sent?.draft)
-      ) {
-        data = await request("attempt", { token, ...snapshot() });
+      if (local && sent && JSON.stringify(local.draft) !== sent.plain) {
+        const { plain: _, seq: __, ...again } = await snapshot();
+        data = await request("attempt", { token, ...again });
       }
       showReceipt(data);
       return;
@@ -648,12 +1073,12 @@ async function sync() {
       if (sent) {
         local.revision = data.ack.revision;
         local.pending = null;
-        dirty = (local.seq ?? 0) > sent.seq;
+        dirty = (local.seq ?? 0) > sentSeq;
         if (local.intent === "submit") followUp = true;
       }
-      if (!data.items) data = { ...view, ...data };
     }
     failures = 0;
+    offlineNote.hidden = true;
     display(data);
     if (local) {
       local.dirty = dirty;
@@ -664,36 +1089,27 @@ async function sync() {
       ? "Очікуємо підтвердження."
       : dirty
         ? "Є зміни для надсилання."
-        : "Збережено на сервері.";
+        : "збережено ✓";
   } catch (e) {
     failures++;
-    indicator.textContent = "Надсилання не підтверджено. " + e.message;
-    if (!editor) section.replaceChildren(indicator, exitButton());
+    offlineNote.hidden = !card;
+    indicator.textContent = "Збережено на телефоні · чекає інтернету";
+    if (!card && !view) say("Надсилання не підтверджено. " + e.message);
     if (e.code === 403 || e.code === 409) {
-      if (
-        local?.pending &&
-        JSON.stringify(local.pending.draft) !== JSON.stringify(local.draft)
-      ) {
-        // Preserve edits made while a now-revoked batch was in flight.
-        await request("attempt", { token, ...snapshot() }).catch(() => {});
-      }
       stopped = true;
       channel.ws?.close();
-      await clearImages();
-      if (editor) editor.disabled = true;
-      indicator.textContent = e.message + " Зміни не підтверджено.";
+      await clearPictures();
+      say(e.message + " Зміни не підтверджено.");
     }
   } finally {
     busy = false;
     const delay = failures
       ? Math.min(60000, 1000 * 2 ** Math.min(failures - 1, 6))
       : channel.open
-        ? // The class tells the page about starts and extensions, so this is
-          // only a safety check.
-          editor
+        ? card
           ? 180000
           : 60000
-        : editor
+        : card
           ? 15000
           : 5000;
     schedule(followUp ? 0 : delay);
@@ -707,46 +1123,50 @@ async function startWriter() {
     } catch {
       storageWarning();
     }
-  section.replaceChildren(indicator);
   if (local?.delivered) {
     await sendHistory();
-    if (local.events.length && local.expires > Date.now()) {
-      const receipt = await request("attempt", { token }).catch(() => null);
-      if (receipt?.state === "done") {
-        showReceipt(receipt);
-        return;
-      }
-    }
+    const receipt = await request("attempt", { token }).catch(() => null);
+    if (receipt?.state === "done") return showReceipt(receipt);
     local = null;
   }
   if (local) {
     dirty = local.dirty ?? true;
     seq = local.seq || 0;
-    if (local.snapshot) {
-      const restored = {
-        ...local.snapshot,
-        now: local.snapshot.now + Math.max(0, Date.now() - local.anchor),
-      };
-      display(restored, true);
+    for (const [qid, v] of Object.entries(local.boxes ?? {}))
+      sealedAnswers.set(qid, v);
+    if (local.snapshot && local.bundle) {
+      bundle = local.bundle;
+      publicKey = await importPublicKey(bundle.publicKey);
+      display(
+        {
+          ...local.snapshot,
+          now: local.snapshot.now + Math.max(0, Date.now() - local.anchor),
+        },
+        true,
+      );
       indicator.textContent = "Локальна копія. Очікуємо з’єднання.";
     }
   }
   await sync();
+  if (local && bundle && !local.bundle) {
+    local.bundle = bundle;
+    persist();
+  }
 }
 async function resume() {
   if (!navigator.locks) return startWriter();
   navigator.locks
     .request("fiasko-writer-" + token, { ifAvailable: true }, async (lock) => {
       if (!lock) {
-        section.replaceChildren(
+        phone(
           el("p", "Роботу відкрито в іншій вкладці."),
           button("Спробувати знову", resume),
         );
         return;
       }
       await startWriter();
-      await new Promise((resolve) =>
-        window.addEventListener("pagehide", resolve, { once: true }),
+      await new Promise((r) =>
+        window.addEventListener("pagehide", r, { once: true }),
       );
     })
     .catch(storageWarning);
@@ -755,58 +1175,73 @@ async function init() {
   if ("serviceWorker" in navigator)
     navigator.serviceWorker
       .register("/offline.js", { scope: "/join" })
-      .catch(() => {
-        status.textContent = "Офлайн-перезавантаження недоступне.";
-      });
-  else status.textContent = "Офлайн-перезавантаження недоступне.";
+      .catch(() => {});
   try {
-    token = localStorage.getItem(storageKey);
+    const saved = JSON.parse(localStorage.getItem(storageKey) || "null");
+    token = saved?.token;
+    attemptKeyRaw = saved?.key;
   } catch {
     storageWarning();
   }
   try {
     db = await new Promise((resolve, reject) => {
-      const req = indexedDB.open("fiasko-classroom", 1);
-      req.onupgradeneeded = () => req.result.createObjectStore("drafts");
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
+      const r = indexedDB.open("fiasko-classroom", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("drafts");
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
     });
   } catch {
     storageWarning();
   }
-  section.append(
-    el("h1", "Участь у тесті"),
-    el(
-      "p",
-      "Учитель бачить відповіді та перебіг роботи, зокрема редагування, вставлення тексту й час, коли сторінка тесту була прихована. Для порівняння входів використовується випадковий код браузера.",
-    ),
-    el(
-      "details",
-      el("summary", "Докладніше про дані"),
+  if (!link || !hashParts.runKey) {
+    phone(
+      topBar(false),
+      win(
+        "посилання неповне",
+        4,
+        el(
+          "p",
+          "Відкрийте посилання від учителя повністю або наведіть камеру на QR-код ще раз.",
+        ),
+      ),
+    );
+    return;
+  }
+  if (token) return resume();
+  phone(
+    topBar(false),
+    win(
+      "участь у тесті",
+      1,
       el(
         "p",
-        "Школа й учитель використовують ці дані для перевірки роботи. Учитель бачить поточну чернетку, а в журналі можуть залишитися видалені фрагменти. Чернетка також зберігається у браузері до підтвердження. Журнал і окремі чернетки зберігаються до 30 днів. За погодженням зі школою вчитель може порівнювати входи між проведеннями до шести місяців. Код не підтверджує особу. Строки зберігання результатів визначає школа. Для доступу, виправлення чи видалення даних зверніться до вчителя або адміністрації школи.",
+        "Учитель бачить відповіді та перебіг роботи: набір тексту, копіювання й вставку, вихід із вкладки.",
+      ),
+      h(
+        "details",
+        { class: "more" },
+        h("summary", null, "Докладніше про дані"),
+        el(
+          "p",
+          "Відповіді шифруються на цьому телефоні, і прочитати їх може лише учитель. Журнал роботи зберігається до 30 днів. Для доступу, виправлення чи видалення даних зверніться до вчителя або адміністрації школи.",
+        ),
       ),
     ),
-    token
-      ? row(button("Повернутися до роботи", resume, true), exitButton())
-      : button("Перейти до списку", join, true),
+    h("div", { style: "flex: 1" }),
+    button("Перейти до списку", join, true),
   );
 }
 document.addEventListener("visibilitychange", () => {
   record("visibility", { state: document.visibilityState });
-  if (token && editor) sync();
+  if (token && card) sync();
 });
 for (const kind of ["focus", "blur", "online", "offline"])
   window.addEventListener(kind, () => {
     record(kind);
-    if ((kind === "online" || kind === "focus") && editor) sync();
+    if ((kind === "online" || kind === "focus") && card) sync();
   });
 document.addEventListener("copy", (e) => {
-  if (
-    !editor?.contains(e.target) &&
-    !editor?.contains(getSelection()?.anchorNode)
-  )
+  if (!card?.contains(e.target) && !card?.contains(getSelection()?.anchorNode))
     return;
   const input = e.target;
   record("copy", {
@@ -828,15 +1263,15 @@ function selectionParts() {
   const active = document.activeElement;
   if (
     active?.dataset?.part === "answer" &&
-    editor?.contains(active) &&
+    card?.contains(active) &&
     active.selectionEnd > active.selectionStart
   )
     return "answer:" + active.selectionStart + "-" + active.selectionEnd;
   const sel = getSelection();
-  if (!editor || !sel?.rangeCount || sel.isCollapsed) return "";
+  if (!card || !sel?.rangeCount || sel.isCollapsed) return "";
   const range = sel.getRangeAt(0),
     parts = [];
-  for (const node of editor.querySelectorAll("[data-part]")) {
+  for (const node of card.querySelectorAll("[data-part]")) {
     if (node.tagName === "TEXTAREA" || !range.intersectsNode(node)) continue;
     const whole = document.createRange();
     whole.selectNodeContents(node);
@@ -883,77 +1318,10 @@ window.addEventListener(
   { passive: true },
 );
 window.addEventListener("pointerdown", (e) => {
-  if (e.pointerType === "mouse" && editor?.contains(e.target))
+  if (e.pointerType === "mouse" && card?.contains(e.target))
     record("press", { moved: performance.now() - moveLast < 1500 });
 });
 window.addEventListener("pageshow", (e) => {
   if (e.persisted) location.reload();
 });
 init();
-
-const imageStatus = el("small"),
-  imageURLs = new Map();
-imageStatus.setAttribute("role", "status");
-let fetchingImages = false;
-function studentImage(x) {
-  if (!x.media) return "";
-  const img = el("img");
-  img.alt = x.alt;
-  img.dataset.media = x.media;
-  if (imageURLs.has(x.media)) img.src = imageURLs.get(x.media);
-  return img;
-}
-async function clearImages() {
-  for (const url of imageURLs.values()) URL.revokeObjectURL(url);
-  imageURLs.clear();
-  const prefix = "image:" + token + ":";
-  if (db)
-    await transaction("readwrite", (s) =>
-      s.delete(IDBKeyRange.bound(prefix, prefix + "~")),
-    ).catch(storageWarning);
-}
-async function loadImages(items) {
-  if (fetchingImages) return;
-  const ids = new Set(
-    items.flatMap((q) => [q, ...q.options].map((x) => x.media).filter(Boolean)),
-  );
-  if (!ids.size || ids.size === imageURLs.size) return;
-  fetchingImages = true;
-  imageStatus.textContent = "Завантажуємо зображення…";
-  for (const id of ids) {
-    if (stopped) break;
-    if (imageURLs.has(id)) continue;
-    const key = "image:" + token + ":" + id;
-    try {
-      let blob =
-        db &&
-        (await transaction("readonly", (s) => s.get(key)).catch(() => null));
-      if (!blob) {
-        const res = await fetch("/api/attempt", {
-          method: "POST",
-          credentials: "omit",
-          body: JSON.stringify({ token, media: id }),
-        });
-        if (!res.ok || res.headers.get("Content-Type") !== "image/png")
-          continue;
-        blob = await res.blob();
-        if (db && !stopped)
-          await transaction("readwrite", (s) => s.put(blob, key)).catch(
-            storageWarning,
-          );
-      }
-      if (stopped) break;
-      const url = URL.createObjectURL(blob);
-      imageURLs.set(id, url);
-      for (const img of document.querySelectorAll("img[data-media]"))
-        if (img.dataset.media === id) img.src = url;
-    } catch {
-      /* Retry missing images on the next sync. */
-    }
-  }
-  imageStatus.textContent =
-    imageURLs.size === ids.size
-      ? ""
-      : "Частина зображень недоступна. Перевірте зв’язок і синхронізуйте.";
-  fetchingImages = false;
-}

@@ -125,7 +125,7 @@ test("a whole lesson is stored and delivered sealed, scored in the teacher's bro
   const created = await teacher("runs", request);
   assert.equal(created.status, 201, created.data.error);
   const hash = kit
-    .runLink(origin, created.data.link, runKey, vault.fingerprint)
+    .runLink(origin, request.link, runKey, vault.fingerprint)
     .split("#")[1];
   const parsed = kit.parseRunLink(hash);
 
@@ -329,13 +329,13 @@ test("locked answers cannot change, even sealed again", async (t) => {
     vault,
   });
   const { data } = await post("teacher/runs", request, "POST", cookie);
-  const joined = await post("join", { link: data.link });
+  const joined = await post("join", { link: request.link });
   const bundle = await kit.openStudentBundle(runKey, joined.data.student);
   const pk = await kit.importPublicKey(bundle.publicKey);
   const akey = await kit.newAttemptKey(pk);
   const { token } = (
     await post("join", {
-      link: data.link,
+      link: request.link,
       seat: bundle.roster[0].seat,
       key: akey.box,
     })

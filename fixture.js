@@ -33,12 +33,12 @@ export async function sealedLesson(origin, cookie, teacherKey, extra = {}) {
     fetch(origin + "/api/join", {
       method: "POST",
       headers: { origin, ...headers },
-      body: JSON.stringify({ link: data.link, ...b }),
+      body: JSON.stringify({ link: request.link, ...b }),
     });
   const first = await (await join()).json();
   const bundle = await kit.openStudentBundle(runKey, first.student);
   const publicKey = await kit.importPublicKey(bundle.publicKey);
   const seat = bundle.roster[0].seat;
   const key = (await kit.newAttemptKey(publicKey)).box;
-  return { id: runId, link: data.link, vault, bundle, seat, key, join };
+  return { id: runId, link: request.link, vault, bundle, seat, key, join };
 }

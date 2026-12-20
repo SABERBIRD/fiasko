@@ -67,6 +67,7 @@ function projection(r, a, now) {
   if (state === "done")
     return {
       state,
+      id: a.id,
       receipt: a.receipt,
       submitted: a.submitted,
       summary: a.summary ? JSON.parse(a.summary) : undefined,
@@ -330,6 +331,7 @@ async function classroom({ sql, owner, method, id, now, body, db, attemptId }) {
         await sql(
           `SELECT r.id,r.created,r.started,r.closed,r.extra,r.teacher,r.revision,json_extract(r.data,'$.minutes') AS minutes,
  (SELECT count(*) FROM attempts a WHERE a.run=r.id AND a.current=1 AND a.submitted IS NOT NULL) AS submitted,
+ (SELECT count(*) FROM attempts a WHERE a.run=r.id AND a.current=1 AND a.submitted IS NOT NULL AND a.review IS NOT NULL) AS reviewed,
  (SELECT count(*) FROM attempts a WHERE a.run=r.id AND a.current=1) AS joined,
  json_array_length(r.data,'$.seats') AS seats
  FROM runs r WHERE r.owner=? ORDER BY r.created DESC`,
@@ -369,7 +371,10 @@ async function classroom({ sql, owner, method, id, now, body, db, attemptId }) {
       data.length + teacher.length + studentBox.length < 1900000,
       "Зменште обсяг тесту.",
     );
-    const link = secret();
+    // The link secret is made in the teacher's browser and kept in the
+    // teacher's sealed copy, so the QR code can be shown again later.
+    const link = clean(b.link, 200);
+    requireValue(link.length >= 32 && idPattern.test(link.slice(0, 64)));
     const created = await sql(
       "INSERT OR IGNORE INTO runs(id,owner,data,link,expires,created,teacher,student,join_until) VALUES(?,?,?,?,?,?,?,?,?)",
       runId,
@@ -416,7 +421,12 @@ async function classroom({ sql, owner, method, id, now, body, db, attemptId }) {
         attemptId,
       ).all()
     ).results;
-    return reply({ ...runMeta(r, now, attempts), attempts, conflicts });
+    return reply({
+      ...runMeta(r, now, attempts),
+      student: JSON.parse(r.student),
+      attempts,
+      conflicts,
+    });
   }
   requireValue(method === "PATCH", "Дія недоступна.", 405);
   const action = b.action;

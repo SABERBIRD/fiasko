@@ -18,7 +18,7 @@ export function studentItem(q) {
   return item;
 }
 // Only these leave the teacher's browser, sealed in the teacher's copy.
-function answerKey(q) {
+function keyOf(q) {
   return {
     type: q.type,
     correct: q.correct ?? [],
@@ -100,6 +100,7 @@ export async function prepareRun({
     ),
   }));
   const run = await newAesKey();
+  const link = toBase64(randomBytes(32));
   const items = Object.fromEntries(
     ids.map((id) => [id, studentItem(questions[id])]),
   );
@@ -111,6 +112,9 @@ export async function prepareRun({
       roster: roster.map(({ seat, label }) => ({ seat, label })),
       items,
       publicKey: vault.publicKey,
+      record: options.record !== false,
+      observe: options.observe === true,
+      mask: options.mask === true,
     },
     "student",
   );
@@ -119,19 +123,22 @@ export async function prepareRun({
     {
       version: 1,
       runKey: run.raw,
+      link,
       test: { id: test.id, name: test.name, order: ids },
       classId: cls.id,
       className: cls.name,
       roster,
-      keys: Object.fromEntries(ids.map((id) => [id, answerKey(questions[id])])),
+      keys: Object.fromEntries(ids.map((id) => [id, keyOf(questions[id])])),
       options,
     },
     "run/" + runId,
   );
   return {
     runKey: run.raw,
+    link,
     request: {
       id: runId,
+      link,
       seats,
       teacher,
       student,

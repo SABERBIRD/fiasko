@@ -156,7 +156,7 @@ async function changes(sql, owner, id, after, now, journalAfter = 0) {
   });
   const journal = (
     await sql(
-      `SELECT j.rowid AS ordinal,j.attempt,j.generation,j.arrival,j.data FROM journal j JOIN attempts a ON a.id=j.attempt WHERE a.run=? AND j.rowid>? ORDER BY j.rowid LIMIT 500`,
+      `SELECT j.rowid AS ordinal,j.attempt,j.generation,j.batch,j.arrival,j.data FROM journal j JOIN attempts a ON a.id=j.attempt WHERE a.run=? AND j.rowid>? ORDER BY j.rowid LIMIT 500`,
       id,
       journalAfter,
     ).all()

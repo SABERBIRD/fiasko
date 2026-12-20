@@ -126,7 +126,10 @@ function validSnapshot(ids, draft) {
         q &&
         (q.type === "written"
           ? typeof v === "string" && v.length <= 20000
-          : Array.isArray(v) &&
+          : q.type === "point"
+            ? v === null ||
+              (Number.isFinite(v?.x) && Number.isFinite(v?.y))
+            : Array.isArray(v) &&
             new Set(v).size === v.length &&
             (q.type !== "single" || v.length <= 1) &&
             v.every((x) => q.options.some((o) => o.id === x)))
@@ -251,7 +254,12 @@ export function replayStep(previous, e, ids) {
     }
     case "clear":
       if (!q) return missing();
-      set(q.type === "written" ? "" : []);
+      set(q.type === "written" ? "" : q.type === "point" ? null : []);
+      break;
+    case "point":
+      if (q?.type !== "point" || !Number.isFinite(e.x) || !Number.isFinite(e.y))
+        return missing();
+      set({ x: e.x, y: e.y });
       break;
     case "visibility":
       s.visibility = e.state;

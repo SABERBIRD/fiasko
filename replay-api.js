@@ -24,7 +24,7 @@ async function replayRoute(sql, owner, id, params, now) {
   requireValue(row, "Спроба недоступна.", 404);
   const batches = (
     await sql(
-      "SELECT rowid AS ordinal,generation,arrival,data FROM journal WHERE attempt=? AND arrival>? AND rowid>? ORDER BY generation,arrival,rowid",
+      "SELECT rowid AS ordinal,generation,batch,arrival,data FROM journal WHERE attempt=? AND arrival>? AND rowid>? ORDER BY generation,arrival,rowid",
       row.id,
       since,
       after,

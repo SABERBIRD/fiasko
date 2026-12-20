@@ -10,24 +10,41 @@ for (const [path, file, mime] of [
 ]) {
   assets[path] = [mime, readFileSync("public/" + file, "utf8")];
 }
-// Shared browser crypto (docs/encryption.md); the Worker never includes it.
-const vaultCode = readFileSync("vault.js", "utf8")
-  .replaceAll("export async function ", "async function ")
-  .replaceAll("export function ", "function ");
-assets["/app.js"][1] = vaultCode + "\n" + assets["/app.js"][1];
-assets["/selection.js"] = [
-  "text/javascript",
-  readFileSync("selection.js", "utf8"),
-];
+// Browser bundles are one ES module each: the shared modules lose their
+// "export" and are concatenated in front of the page code. Duplicate top-level
+// names are a SyntaxError, so the tests run node --check on both bundles.
+const plain = (file) =>
+  readFileSync(file, "utf8")
+    .replaceAll("export async function ", "async function ")
+    .replaceAll("export function ", "function ");
 const prompts = readFileSync("docs/exchange.md", "utf8")
   .split("\n")
   .filter((l) => l.startsWith("> "))
   .map((l) => l.slice(2));
-assets["/app.js"][1] +=
-  "\nconst instructions=" +
-  JSON.stringify(prompts) +
-  ";\n" +
-  readFileSync("public/author.js", "utf8");
+const page = readFileSync("public/app.js", "utf8");
+assets["/app.js"][1] = [
+  plain("vault.js"),
+  page,
+  ...[
+    "selection.js",
+    "attempt.js",
+    "sealing.js",
+    "exchange.js",
+    "replay.js",
+    "metrics.js",
+    "qr.js",
+  ].map(plain),
+  "const instructions=" + JSON.stringify(prompts) + ";",
+  ...[
+    "public/t-questions.js",
+    "public/t-tests.js",
+    "public/t-class.js",
+    "public/t-results.js",
+    "public/t-replay.js",
+    "public/t-library.js",
+  ].map((f) => readFileSync(f, "utf8")),
+  "login();",
+].join("\n");
 assets["/robots.txt"] = [
   "text/plain",
   "User-agent: *\nAllow: /$\nDisallow: /\n",
@@ -40,24 +57,14 @@ assets["/join"] = [
 ];
 assets["/student.js"] = [
   "text/javascript",
-  vaultCode +
-    readFileSync("public/app.js", "utf8").split("async function api(")[0] +
-    readFileSync("attempt.js", "utf8") +
-    readFileSync("public/student.js", "utf8"),
-];
-assets["/app.js"][1] += "\n" + readFileSync("public/runs.js", "utf8");
-assets["/app.js"][1] +=
-  "\n" +
   [
-    "attempt.js",
-    "metrics.js",
-    "public/dashboard.js",
-    "replay.js",
-    "public/replay.js",
-  ]
-    .map((f) => readFileSync(f, "utf8"))
-    .join("\n");
-assets["/app.js"][1] += "\n" + readFileSync("public/images.js", "utf8");
+    plain("vault.js"),
+    page.split("\nasync function api(")[0],
+    plain("attempt.js"),
+    plain("sealing.js"),
+    readFileSync("public/student.js", "utf8"),
+  ].join("\n"),
+];
 // Fonts are binary: stored as base64 with a third "base64" marker, decoded by the Worker.
 for (const file of readdirSync("public/fonts").filter((f) =>
   f.endsWith(".woff2"),
