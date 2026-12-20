@@ -217,7 +217,7 @@ test("Foundation", async (t) => {
       await fill("Нова вага", "4");
       page.once("dialog", (d) => d.accept());
       await click("Змінити вагу");
-      await page.getByText("Столиця України?").waitFor();
+      await page.getByText(/Вага 4$/).first().waitFor();
       await fill("Пошук", "Київ");
       await click("Вибрати всі знайдені");
       await click("Експорт");
