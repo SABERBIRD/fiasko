@@ -82,11 +82,12 @@ async function openSession(sql, owner, now, data = {}) {
   ).run();
   return reply(data, 200, cookie(token, 28800));
 }
-function inviteMatches(env, hash) {
+function keyMatches(env, hash) {
   return env.TEACHER_SHA256?.length === 64 && same(hash, env.TEACHER_SHA256);
 }
-// Routes that work without a session: kdf, account (sign-up), recover, and
-// session sign-in by email.
+// Routes that work without a session: kdf, recover and sign-in by email.
+// There is no open sign-up (owner's decision, 20 December 2026): an account is
+// created only from an existing session, see accountsSigned.
 async function accountsOpen(sql, kind, b, req, env, now) {
   if (kind === "kdf") {
     const email = emailValue(b.email);
@@ -108,43 +109,6 @@ async function accountsOpen(sql, kind, b, req, env, now) {
     });
   }
   await throttle(sql, req, now);
-  if (kind === "account") {
-    requireValue(
-      inviteMatches(env, await digest(clean(b.invite))),
-      "Невірний код запрошення.",
-      401,
-    );
-    const email = emailValue(b.email);
-    const kdf = kdfValue(b.kdf),
-      keys = keysValue(b.keys),
-      auth = await digest(derived(b.auth)),
-      recovery = await digest(derived(b.recovery));
-    requireValue(
-      !(await sql("SELECT 1 FROM accounts WHERE email=?", email).first()),
-      "Обліковий запис з цією поштою вже є.",
-      409,
-    );
-    // The first account takes over the data made with the old teacher key.
-    const pilot = !(await sql(
-      "SELECT 1 FROM accounts WHERE owner='pilot'",
-    ).first());
-    const owner = pilot ? "pilot" : crypto.randomUUID();
-    await env.DB.batch([
-      sql("INSERT OR IGNORE INTO owners VALUES(?)", owner),
-      sql(
-        "INSERT INTO accounts(owner,email,auth,recovery,kdf,keys,created,updated) VALUES(?,?,?,?,?,?,?,?)",
-        owner,
-        email,
-        auth,
-        recovery,
-        kdf,
-        keys,
-        now,
-        now,
-      ),
-    ]);
-    return openSession(sql, owner, now, { created: true });
-  }
   const email = emailValue(b.email);
   const row = await sql("SELECT * FROM accounts WHERE email=?", email).first();
   const proof = await digest(
@@ -166,6 +130,30 @@ async function accountsOpen(sql, kind, b, req, env, now) {
 // reload, or replace the password (and with it every wrapped copy).
 async function accountsSigned(sql, owner, method, body, now) {
   const row = await sql("SELECT * FROM accounts WHERE owner=?", owner).first();
+  if (method === "POST") {
+    // Turn the current session (today: the old teacher key, owner "pilot")
+    // into an account with email and password. Its data stays with it.
+    requireValue(!row, "Обліковий запис уже є.", 409);
+    const b = await body();
+    const email = emailValue(b.email);
+    requireValue(
+      !(await sql("SELECT 1 FROM accounts WHERE email=?", email).first()),
+      "Ця пошта вже зайнята.",
+      409,
+    );
+    await sql(
+      "INSERT INTO accounts(owner,email,auth,recovery,kdf,keys,created,updated) VALUES(?,?,?,?,?,?,?,?)",
+      owner,
+      email,
+      await digest(derived(b.auth)),
+      await digest(derived(b.recovery)),
+      kdfValue(b.kdf),
+      keysValue(b.keys),
+      now,
+      now,
+    ).run();
+    return reply({ created: true });
+  }
   requireValue(row, "Обліковий запис не знайдено.", 404);
   if (method === "GET")
     return reply({

@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import { chromium } from "playwright-core";
 import { start } from "./dev.js";
 
-test("teacher signs up, signs in and recovers access in Chromium", async (t) => {
+test("teacher moves from the key to email and password, signs in and recovers access in Chromium", async (t) => {
   const invite = randomBytes(32).toString("hex");
   const mf = await start(invite);
   t.after(() => mf.dispose());
@@ -26,19 +26,26 @@ test("teacher signs up, signs in and recovers access in Chromium", async (t) => 
   const email = "olena@school.example";
 
   await page.goto(origin + "/teacher");
-  await click("Створити обліковий запис");
-  await fill("Код запрошення", invite);
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Створити обліковий запис" })
+      .count(),
+    0,
+  );
+  await fill("Ключ учителя", invite);
+  await click("Увійти ключем");
+  await click("Налаштування");
   await fill("Пошта", email);
   await fill("Пароль, щонайменше 10 знаків", "перший пароль 123");
   await fill("Повторіть пароль", "перший пароль 123");
-  await click("Створити");
+  await click("Створити обліковий запис");
   const phrase = await page.locator(".phrase code").textContent();
   assert.match(phrase, /^([0-9A-Z]{4}-){7}[0-9A-Z]{4}$/);
   const next = page.getByRole("button", { name: "Продовжити", exact: true });
   assert.ok(await next.isDisabled());
   await page.getByLabel("Я зберіг фразу в надійному місці").check();
   await next.click();
-  await page.getByRole("button", { name: "Банк питань" }).waitFor();
+  await page.getByText(email).waitFor();
 
   await click("Вийти");
   await fill("Пошта", email);
