@@ -103,26 +103,208 @@ async function api(path, method = "GET", body) {
   });
   const data = await res.json();
   if (!res.ok) {
-    if (res.status === 401 && path !== "session") login();
+    if (
+      res.status === 401 &&
+      !["session", "kdf", "account", "recover"].includes(path)
+    )
+      login();
     throw Error(data.error);
   }
   return data;
 }
 let generation = 0;
-function login() {
+// Keys stay in memory for this tab only (stage 1 does not encrypt data yet).
+let vault = null;
+async function post(path, body) {
+  return api(path, "POST", body);
+}
+function passwordField(autocomplete) {
+  const input = field("", "password");
+  input.autocomplete = autocomplete;
+  input.minLength = 10;
+  input.required = true;
+  return input;
+}
+function emailField() {
+  const input = field("", "email");
+  input.autocomplete = "username";
+  input.required = true;
+  return input;
+}
+function showPhrase(phrase, done) {
+  const saved = field(false, "checkbox"),
+    next = button("Продовжити", done, true);
+  next.disabled = true;
+  saved.onchange = () => (next.disabled = !saved.checked);
+  const code = el("p", el("code", phrase));
+  code.className = "phrase";
+  section.replaceChildren(
+    el("h1", "Фраза відновлення"),
+    el(
+      "p",
+      "Запишіть її та збережіть у надійному місці. Вона потрібна, якщо ви забудете пароль. Ми не зберігаємо ні пароль, ні цю фразу, тому без них дані не повернути.",
+    ),
+    code,
+    label("Я зберіг фразу в надійному місці", saved),
+    next,
+  );
+}
+function login(mode = "signin") {
   generation++;
+  vault = null;
   nav.replaceChildren();
-  const password = field("", "password");
-  password.autocomplete = "current-password";
+  const email = emailField();
+  const switcher = row(
+    mode === "signin"
+      ? button("Створити обліковий запис", () => login("signup"))
+      : button("Уже є обліковий запис", () => login("signin")),
+    mode === "recover" ? "" : button("Забули пароль?", () => login("recover")),
+  );
+  if (mode === "signup") {
+    const invite = field("", "password"),
+      password = passwordField("new-password"),
+      repeat = passwordField("new-password");
+    invite.autocomplete = "off";
+    section.replaceChildren(
+      el("h1", "Новий обліковий запис"),
+      form(
+        "Створити",
+        async () => {
+          if (password.value !== repeat.value)
+            throw Error("Паролі не збігаються.");
+          status.textContent = "Створюємо ключі…";
+          const made = await createKeys(password.value);
+          await post("account", {
+            invite: invite.value,
+            email: email.value,
+            ...made.request,
+          });
+          const pw = await passwordKeys(password.value, made.request.kdf);
+          vault = await unlockKeys(made.request.keys, pw.wrap);
+          status.textContent = "";
+          showPhrase(made.phrase, () => openPage());
+        },
+        label("Код запрошення", invite),
+        label("Пошта", email),
+        label("Пароль, щонайменше 10 знаків", password),
+        label("Повторіть пароль", repeat),
+      ),
+      switcher,
+    );
+    return;
+  }
+  if (mode === "recover") {
+    const phrase = field(""),
+      password = passwordField("new-password");
+    phrase.autocomplete = "off";
+    section.replaceChildren(
+      el("h1", "Відновлення доступу"),
+      form(
+        "Відновити",
+        async () => {
+          const rk = await recoveryKeys(phrase.value);
+          const { keys } = await post("recover", {
+            email: email.value,
+            recovery: rk.auth,
+          });
+          const accountKey = await openAccountKey(
+            keys.byRecovery,
+            rk.wrap,
+            true,
+          );
+          const next = await rewrapPassword(keys, accountKey, password.value);
+          await api("account", "PUT", { proof: rk.auth, ...next });
+          vault = await unlockKeys(next.keys, rk.wrap, "byRecovery");
+          await openPage();
+        },
+        label("Пошта", email),
+        label("Фраза відновлення", phrase),
+        label("Новий пароль, щонайменше 10 знаків", password),
+      ),
+      switcher,
+    );
+    return;
+  }
+  const password = passwordField("current-password");
+  const legacy = field("", "password");
+  legacy.autocomplete = "current-password";
   section.replaceChildren(
     el("h1", "Кабінет учителя"),
     form(
       "Увійти",
       async () => {
-        await api("session", "POST", { password: password.value });
+        status.textContent = "Перевіряємо пароль…";
+        const kdf = await post("kdf", { email: email.value });
+        const pw = await passwordKeys(password.value, kdf);
+        const { keys } = await post("session", {
+          email: email.value,
+          auth: pw.auth,
+        });
+        vault = await unlockKeys(keys, pw.wrap);
+        status.textContent = "";
         await openPage();
       },
-      label("Ключ учителя", password),
+      label("Пошта", email),
+      label("Пароль", password),
+    ),
+    switcher,
+    el("h2", "Старий вхід"),
+    form(
+      "Увійти ключем",
+      async () => {
+        await post("session", { password: legacy.value });
+        await openPage();
+      },
+      label("Ключ учителя", legacy),
+    ),
+  );
+}
+async function accountPanel(ticket) {
+  const info = await api("account").catch(() => null);
+  if (!info || generation !== ticket) return;
+  const current = passwordField("current-password"),
+    next = passwordField("new-password"),
+    confirm = passwordField("current-password");
+  async function open(password) {
+    const pw = await passwordKeys(password, info.kdf);
+    const accountKey = await openAccountKey(
+      info.keys.byPassword,
+      pw.wrap,
+      true,
+    );
+    return { pw, accountKey };
+  }
+  section.append(
+    el("h2", "Обліковий запис"),
+    el("p", info.email),
+    form(
+      "Змінити пароль",
+      async () => {
+        const { pw, accountKey } = await open(current.value);
+        const changed = await rewrapPassword(info.keys, accountKey, next.value);
+        await api("account", "PUT", { proof: pw.auth, ...changed });
+        Object.assign(info, { kdf: changed.kdf, keys: changed.keys });
+        current.value = next.value = "";
+        status.textContent = "Пароль змінено.";
+      },
+      label("Поточний пароль", current),
+      label("Новий пароль, щонайменше 10 знаків", next),
+    ),
+    form(
+      "Створити нову фразу відновлення",
+      async () => {
+        const { pw, accountKey } = await open(confirm.value);
+        const fresh = await rewrapRecovery(info.keys, accountKey);
+        await api("account", "PUT", {
+          proof: pw.auth,
+          kdf: info.kdf,
+          auth: pw.auth,
+          recovery: fresh.recovery,
+          keys: fresh.keys,
+        });
+        showPhrase(fresh.phrase, () => openPage("settings"));
+      },
+      label("Пароль для підтвердження", confirm),
     ),
   );
 }
@@ -153,6 +335,7 @@ async function openPage(kind = "questions") {
     section.append("Виберіть тему у верхній частині сторінки.");
     await privacyPage(ticket);
     await profilesPanel(ticket);
+    await accountPanel(ticket);
     return;
   }
   if (kind === "results") return resultsPage(ticket);

@@ -154,8 +154,13 @@ async function api(req, env, url) {
       "Доступ заборонено.",
       403,
     );
+  let raw;
+  async function peekEmail() {
+    raw ??= await req.text();
+    return /"email"\s*:/.test(raw);
+  }
   async function body() {
-    const raw = await req.text();
+    raw ??= await req.text();
     requireValue(
       raw.length <=
         (role === "teacher" &&
@@ -174,34 +179,25 @@ async function api(req, env, url) {
   const agent = signedAgent(req);
   if (role === "join") return admission(sql, await body(), now, agent);
   if (role === "attempt") return student(sql, await body(), now, env.DB, agent);
+  if (
+    method === "POST" &&
+    !id &&
+    (["kdf", "account", "recover"].includes(kind) ||
+      (kind === "session" && (await peekEmail())))
+  )
+    return accountsOpen(sql, kind, await body(), req, env, now);
   if (kind === "session" && !id && method === "POST") {
-    const source = await digest(req.headers.get("CF-Connecting-IP") || "local");
-    await sql("DELETE FROM login_limits WHERE until_ms<=?", now).run();
-    const limit = await sql(
-      "INSERT INTO login_limits VALUES(?,?,1) ON CONFLICT(source) DO UPDATE SET attempts=attempts+1 RETURNING attempts",
-      source,
-      now + 60000,
-    ).first();
-    requireValue(limit.attempts <= 10, "Спробуйте за хвилину.", 429);
-    const hash = await digest(clean((await body()).password));
+    // Old single teacher key. Works only until the first account takes over
+    // its data.
+    await throttle(sql, req, now);
     requireValue(
-      env.TEACHER_SHA256?.length === 64 &&
-        crypto.subtle.timingSafeEqual(
-          new TextEncoder().encode(hash),
-          new TextEncoder().encode(env.TEACHER_SHA256),
-        ),
-      "Невірний ключ.",
+      !(await sql("SELECT 1 FROM accounts WHERE owner='pilot'").first()),
+      "Вхід ключем вимкнено. Увійдіть поштою і паролем.",
       401,
     );
-    const token = crypto.randomUUID() + crypto.randomUUID();
-    await sql("DELETE FROM sessions WHERE expires<=?", now).run();
-    await sql(
-      "INSERT INTO sessions VALUES(?,?,?)",
-      await digest(token),
-      "pilot",
-      now + 28800000,
-    ).run();
-    return reply({}, 200, cookie(token, 28800));
+    const hash = await digest(clean((await body()).password));
+    requireValue(inviteMatches(env, hash), "Невірний ключ.", 401);
+    return openSession(sql, "pilot", now);
   }
   const key = await digest(
     req.headers.get("Cookie")?.match(/(?:^|;\s*)__Host-teacher=([^;]+)/)?.[1] ||
@@ -228,6 +224,8 @@ async function api(req, env, url) {
       Number(url.searchParams.get("after") ?? 0),
       now,
     );
+  if (kind === "account" && !id)
+    return accountsSigned(sql, owner, method, body, now);
   if (kind === "privacy" && !id)
     return privacy(sql, env.DB, owner, method, body, now);
   if (kind === "runs")

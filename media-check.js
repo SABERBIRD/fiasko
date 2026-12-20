@@ -22,7 +22,7 @@ export async function mediaChecks(t, { origin, teacher, password, call }) {
         };
         await page.goto(origin + "/teacher");
         await page.getByLabel("Ключ учителя").fill(password);
-        await click("Увійти");
+        await click("Увійти ключем");
         await click("Банк питань");
         await click("Створити питання");
         const prompt = "Виберіть фігуру";
