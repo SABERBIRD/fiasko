@@ -2,6 +2,8 @@
 
 Decisions agreed with the product owner on clickable mockups in December 2026. Reviews check the interface against this page. Visible UI text is Ukrainian.
 
+Status: screen structure is being reworked in new mockups; the main path and the replay screen are agreed.
+
 ## Teacher navigation
 
 - Three tabs: «Тести», «Класи», «Питання», plus a gear button for «Налаштування».
@@ -24,13 +26,63 @@ Paste questions as text → launch → see grades, in as few steps as possible.
 - Replay is a single screen per learner per attempt, described in [replay](replay.md#agreed-replay-screen-december-2026).
 - Browser observations are switched off by default and the switch is inside «Додатково». A teacher sees only a small mark next to a learner when something happened, such as the same browser used under another name.
 
-## Visual style (in progress)
+## Visual style
 
-- Direction chosen: retro computing. Pastel windows with a dark outline, a hard offset shadow without blur and coloured title bars; data such as the class list shown in an amber CRT-style terminal with scan lines and rare short glitches. The brighter pink palette is preferred over the muted yellow one.
-- Avoid paths, file extensions and drive letters in visible text; use plain names such as «9-А · наживо».
-- Weak devices: no blur, backdrop filters, large soft shadows or continuous animation. Static backgrounds are drawn once. Glitches and the blinking cursor stop under reduced motion.
-- Two themes, chosen automatically from the device setting, with a manual switch in «Налаштування»:
-  - Light: pastel windows on a light background; the terminal becomes a light "printout": dark amber text on cream paper, faint scan lines, no glow.
-  - Dark: dark purple windows with the same coloured title bars; the terminal is amber on near-black with glow and scan lines.
-  - Both themes keep text contrast at least 4.5:1. Title bar text is dark or white, whichever reads better on that bar colour.
-- Window title bars carry three decorative dots on the right, about the size of small buttons, styled so they do not look pressable: no border, no hover state, default cursor, hidden from screen readers. Windows cannot be minimised, maximised or closed.
+Retro computing: pastel "windows" with a dark outline, coloured title bars and a hard offset shadow, plus an amber terminal for data such as the class list. Pink palette. Two themes, chosen automatically from the device setting, with a manual switch in «Налаштування».
+
+### Colour tokens
+
+| Token | Light | Dark | Used for |
+|---|---|---|---|
+| `bg` | gradient `#f6a6c9 → #c9a7f5 → #9fd8f0 → #b7f5d8` with a faint white 48 px grid | gradient `#2a1638 → #1d1a3d → #10283a` with a faint grid | Page background, painted once |
+| `window` | `#ffffff` | `#2a2140` | Window body |
+| `window-soft` | `#f1e2ff` | `#3b2d58` | Secondary buttons, tracks, active tab |
+| `ink` | `#2b1745` | `#f4eaff` | Text |
+| `muted` | `#5b4775` | `#c9b8e4` | Secondary text |
+| `outline` | `#2b1745` | `#05030a` | Borders and hard shadows |
+| `title-1` | `#7b3fe4` | `#7b3fe4` | Title bars (violet) |
+| `title-2` | `#ff2bd6` | `#d61fb4` | Title bars (magenta) |
+| `title-3` | `#14a3a8` | `#118a8f` | Title bars (teal) |
+| `title-4` | `#ffa41b` | `#c97a00` | Title bars (orange) |
+| `primary` | `#ff2bd6` with `#1a1024` text | `#ff5fe0` with `#1a0f26` text | Main button |
+| `selected` | `#ffe1f6` | `#55306e` | Chosen answer option |
+| `logo` | `#7b3fe4` | `#ff8ae8` | «ФІАСКО» wordmark |
+
+Title bar text is white or `#1a1024`, whichever gives at least 4.5:1 on that bar.
+
+Terminal:
+
+| Token | Light ("printout") | Dark ("amber CRT") |
+|---|---|---|
+| `term-bg` | `#fff4dc` | `#0b0702` |
+| `term-text` | `#7a4300` | `#ffb000` |
+| `term-dim` | `#7f5c28` | `#b07800` |
+| `term-accent` | `#b3261e` | `#ffd36b` |
+| glow | none | `text-shadow: 0 0 5px rgba(255,176,0,.45)` |
+| scan lines | 1 px lines at 7% every 3 px | 1 px lines at 28% every 3 px |
+| edge | 1 px inset line | inset vignette |
+
+### Type
+
+- Interface text: Rubik 400/500/700, 16 px body, 14 px labels.
+- Window titles, terminal, codes and numbers in tables: IBM Plex Mono 400/600, 14–15 px.
+- Wordmark and big timer only: Press Start 2P.
+- All three cover Cyrillic. Self-host subset WOFF2 files (Cyrillic and Latin) instead of loading from Google, with `font-display: swap` and system fallbacks. The student page loads Rubik and IBM Plex Mono only.
+
+### Components
+
+- **Window:** 2 px `outline` border, square corners, hard shadow `5px 5px 0 outline`, title bar with the title on the left and three decorative dots on the right (12 px circles in the title text colour at 55% opacity; not buttons, default cursor, hidden from screen readers).
+- **Button:** 2 px border, 3 px hard shadow, at least 44 px tall. Primary uses `primary`; secondary uses `window-soft`. Pressed state shifts by the shadow offset and drops the shadow. Visible 3 px focus outline.
+- **Field:** 2 px border on `window`, at least 44 px tall, label above, error text below in the danger colour with the field border changed too.
+- **Answer option:** full-width row, 2 px border, at least 52 px tall, native radio or checkbox; the chosen option gets `selected` and a hard shadow.
+- **Tab:** text button; the current tab gets a border, `window-soft` and a hard shadow.
+- **Terminal:** monospace block with the terminal tokens; data tables inside it are plain `<table>` with dashed header line; progress as `█░` bars with the number beside them; problems shown inverted (`term-text` background).
+- **Progress bar and timer:** 2 px bordered track filled with `title-3`; the big timer uses Press Start 2P.
+- **Chips and marks:** short labels with a border, used for states such as «здано», «перевірити» and the browser observation mark.
+- Labels are plain words: no drive letters, paths or file extensions in visible text. Use «9-А · наживо», «фіаско › 9-А › стан класу».
+
+### Weak devices
+
+- No blur, backdrop filters, soft shadows or continuous animation. Shadows are hard offsets. Backgrounds, grids and scan lines are static and painted once.
+- Glitches: a single terminal row shifts for a fraction of a second every few seconds, using `transform` only. The terminal cursor blinks. Both stop under `prefers-reduced-motion`.
+- Keep the student page small: no images except question pictures, only the needed font files, no framework.

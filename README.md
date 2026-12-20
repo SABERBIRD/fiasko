@@ -11,6 +11,7 @@ A teacher builds reusable tests, gives the class one link and starts everyone to
 - [Roadmap](ROADMAP.md) lists deliverables and exit criteria.
 - [Product](docs/product.md) covers screens, pools, timing and grades.
 - [Interface design](docs/design.md) records agreed navigation, main path, replay screen and visual style.
+- [Encryption](docs/encryption.md) describes the agreed plan to keep data encrypted with the teacher's key.
 - [Identity and privacy](docs/identity.md) covers shared links, recovery, browser history and notices.
 - [Architecture](docs/architecture.md) describes data ownership, API boundaries, synchronization and budget.
 - [Replay](docs/replay.md) defines events, metrics and teacher controls.
