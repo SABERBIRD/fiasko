@@ -91,8 +91,9 @@ function importView(records) {
       assets = result.assets ?? {};
     const known = new Set(records.map(fingerprint)),
       choices = [];
-    for (const { line, error, question: q } of rows) {
-      const title = "Рядок " + line;
+    for (const { line, error, notes, question: q } of rows) {
+      const title =
+        "Рядок " + line + (notes ? " · Виправлено: " + notes.join(" ") : "");
       if (error) {
         results.append(
           el(

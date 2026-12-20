@@ -58,14 +58,76 @@ test("A04: 1000 deterministic assignments, overlap, reserved items and shortage"
   );
 });
 test("line numbers, fences, malformed markers and JSON versions", () => {
-  for (const marker of ["! bad", "~ bad", "* -1", "+ A\n~", "+ A\n- a"]) {
+  for (const marker of ["! bad", "* -1", "+ A\n~", "+ A\n- a"]) {
     const [row] = parseSource("```text\n? X\n" + marker + "\n```");
-    assert.ok(row.error);
-    assert.equal(row.line, marker.includes("\n") ? 4 : 3);
+    assert.ok(row.error, marker);
+    assert.equal(row.line, 2);
+    assert.equal(row.question.prompt.split("\n")[0], "X");
   }
   assert.throws(() => parseSource('{"version":2,"questions":[]}'), /версії/);
   assert.deepEqual(
     parseSource('{"version":1,"questions":[\n{},\n{}]}').map((r) => r.line),
     [2, 3],
   );
+});
+
+test("forgiving TXT: spacing, blank lines, AI formats and fixes listed as notes", () => {
+  const rows = parseSource(
+    [
+      "#Історія/Козацтво",
+      "@9 клас",
+      "?У якому році?",
+      "",
+      "",
+      "*1,5",
+      "-1647",
+      "+1648",
+      "?Оберіть гетьманів.",
+      "✓ Хмельницький",
+      "• Мудрий",
+      "+ Мазепа",
+      "- мудрий",
+      "",
+      "1. Яка столиця України?",
+      "A) Київ",
+      "B) Львів",
+      "ANSWER: A",
+      "",
+      "2. Друге питання",
+      "А. так",
+      "Б. ні",
+      "**Відповідь:** Б",
+      "",
+      "? Поясніть причини.",
+      "~ приклад відповіді",
+      "",
+      "Без позначки питання",
+      "+ так",
+    ].join("\n"),
+  );
+  assert.equal(rows.length, 6);
+  const [a, b, c, d, e, f] = rows;
+  assert.deepEqual(
+    [
+      a.question.prompt,
+      a.question.weight,
+      a.question.correct,
+      a.question.folder,
+      a.question.tags,
+    ],
+    ["У якому році?", 1.5, ["2"], ["Історія", "Козацтво"], ["9 клас"]],
+  );
+  assert.equal(b.question.type, "multiple");
+  assert.deepEqual(b.question.correct, ["1", "3"]);
+  assert.deepEqual(b.notes, ["Повторений варіант пропущено."]);
+  assert.deepEqual(
+    [c.question.prompt, c.question.correct, c.line],
+    ["Яка столиця України?", ["1"], 15],
+  );
+  assert.deepEqual(d.question.correct, ["2"]);
+  assert.equal(e.question.type, "written");
+  assert.ok(e.notes.length);
+  assert.ok(f.error);
+  assert.equal(f.question.prompt, "Без позначки питання");
+  assert.ok(rows.slice(0, 5).every((r) => !r.error));
 });

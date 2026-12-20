@@ -4,7 +4,16 @@ Offer paste, UTF-8 TXT and versioned JSON. Preview parsed questions, warnings, t
 
 ## TXT v1
 
-One record per blank-line-separated block. Folder and tags persist until replaced. Weight resets to 1 per question. Each marker starts a line. Use # for a folder path separated by /, @ for comma-separated tags, ? for the prompt, + for correct and - for incorrect options, ~ alone for written response and * for optional positive decimal weight after the prompt. One line per value. Strip one surrounding Markdown code fence if present. Reject unknown markers, missing keys, repeated options, mixed written and choice syntax or empty prompts. Use JSON for multiline content.
+Write each marker at the start of a line: # for a folder path separated by /, @ for comma-separated tags, ? for the prompt, + for a correct and - for an incorrect option, ~ alone for a written response and * for an optional positive weight after the prompt. Folder and tags persist until replaced. Weight resets to 1 per question. One Markdown code fence around the text is removed.
+
+The prompts for AI ask for exactly this format, but the reader is forgiving, because teachers paste text from many places (agreed with the owner on 20 December 2026). It never rejects the whole paste:
+
+- A space after a marker is optional, and any number of blank lines may appear anywhere.
+- A new ? line starts a new question even without a blank line before it.
+- A line without a marker continues the prompt. After options, it continues the last option, or starts a new question after a blank line.
+- Common AI formats are understood: numbered questions ("1. …"), lettered options ("A) …", "Б. …") with a line "ANSWER: A" or "Відповідь: Б", bullets and dashes (•, –, —) as incorrect options, ✓ as a correct option, a comma as the decimal sign in a weight and Markdown bold.
+- Small problems are fixed and listed as notes on the question: a repeated option is dropped, text after ~ is dropped, ~ is ignored when the question has options, an invalid weight is ignored.
+- A question gets an error only when it needs the teacher: no prompt, fewer than two options without ~, or no correct option. The question is still returned so the editor can show it for fixing.
 
 ```text
 # Історія України / Козацтво

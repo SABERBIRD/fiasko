@@ -68,65 +68,156 @@ export function parseSource(raw, bundle = {}) {
       line: offsets[i] ?? 1,
     }));
   }
+  return parseText(lines);
+}
+
+// Forgiving TXT reader. It never rejects the whole paste: every question
+// becomes a row, fixes it made are listed in notes, and a row gets an error
+// only when it cannot become a question without the teacher's input.
+const dash = { "–": "-", "—": "-", "•": "-", "✓": "+", "✔": "+" };
+const letter = /^([A-ZА-ЯІЇЄҐ])[).]\s+(.+)$/u;
+const answerKey =
+  /^(answer|відповідь|відповіді|правильна відповідь|правильні відповіді)\s*[:\-]\s*(.+)$/iu;
+const numbered = /^\d{1,3}[.)]\s+(.+)$/;
+function parseText(lines) {
   let folder = ["Без категорії"],
     tags = [],
-    block = [];
+    q = null,
+    blank = false;
   const rows = [];
-  function flush() {
-    if (!block.length) return;
-    const q = { folder, tags, options: [], correct: [], weight: 1 };
-    let written = false,
-      weighted = false,
-      line = block[0].line;
-    try {
-      for (const item of block) {
-        line = item.line;
-        const marker = item.text[0],
-          value = item.text.slice(1).trim();
-        if (marker !== "~" && !value && marker !== "@")
-          throw Error("Порожнє поле.");
-        if (marker === "#" && !q.prompt)
-          q.folder = folder = value.split("/").map((s) => s.trim());
-        else if (marker === "@" && !q.prompt)
-          q.tags = tags = value ? value.split(",").map((s) => s.trim()) : [];
-        else if (marker === "?" && !q.prompt) q.prompt = value;
-        else if (!q.prompt) throw Error("Очікується питання з позначкою ?.");
-        else if (
-          marker === "*" &&
-          !weighted &&
-          !written &&
-          !q.options.length &&
-          /^\d+(\.\d+)?$/.test(value)
-        ) {
-          q.weight = Number(value);
-          weighted = true;
-          if (!q.weight) throw Error("Вага має бути додатною.");
-        } else if (marker === "~" && !value && !written && !q.options.length)
-          written = true;
-        else if (["+", "-"].includes(marker) && !written) {
-          if (
-            q.options.some((o) => o.text.toLowerCase() === value.toLowerCase())
-          )
-            throw Error("Варіант повторюється.");
-          const id = String(q.options.length + 1);
-          q.options.push({ id, text: value });
-          if (marker === "+") q.correct.push(id);
-        } else throw Error("Невідома або недоречна позначка.");
-      }
-      q.type = written
-        ? "written"
-        : q.correct.length > 1
-          ? "multiple"
-          : "single";
-      rows.push({ line: block[0].line, question: q });
-    } catch (e) {
-      rows.push({ line, error: e.message });
-    }
-    block = [];
+  function start(line, prompt = "") {
+    flush();
+    q = {
+      line,
+      prompt,
+      folder,
+      tags,
+      options: [],
+      correct: [],
+      weight: 1,
+      written: false,
+      labels: {},
+      notes: [],
+    };
   }
-  lines.forEach((s, i) => {
-    if (s.trim()) block.push({ line: i + 1, text: s.trim() });
-    else flush();
+  function option(text, right) {
+    const same = q.options.find(
+      (o) => o.text.toLowerCase() === text.toLowerCase(),
+    );
+    if (same) {
+      if (right && !q.correct.includes(same.id)) q.correct.push(same.id);
+      q.notes.push("Повторений варіант пропущено.");
+      return same;
+    }
+    const o = { id: String(q.options.length + 1), text };
+    q.options.push(o);
+    if (right) q.correct.push(o.id);
+    return o;
+  }
+  function flush() {
+    if (!q) return;
+    const { line, notes, written, labels, ...rest } = q;
+    const question = { ...rest };
+    q = null;
+    let error = "";
+    if (written && question.options.length) {
+      notes.push("Позначку ~ пропущено, бо є варіанти відповіді.");
+    }
+    if (!question.prompt) error = "Немає тексту питання.";
+    else if (written && !question.options.length) {
+      question.type = "written";
+    } else if (question.options.length < 2)
+      error =
+        "Потрібно щонайменше два варіанти (+ і -) або ~ для письмової відповіді.";
+    else if (!question.correct.length)
+      error = "Позначте правильний варіант плюсом (+).";
+    if (!question.type)
+      question.type = question.correct.length > 1 ? "multiple" : "single";
+    if (question.type === "written") question.correct = [];
+    const row = { line, question };
+    if (notes.length) row.notes = [...new Set(notes)];
+    if (error) row.error = error;
+    rows.push(row);
+  }
+  lines.forEach((raw, index) => {
+    const line = index + 1;
+    let s = raw.replace(/\*\*/g, "").trim();
+    if (!s) {
+      blank = true;
+      return;
+    }
+    const wasBlank = blank;
+    blank = false;
+    if (dash[s[0]]) s = dash[s[0]] + s.slice(1);
+    const marker = s[0],
+      value = s.slice(1).trim();
+    if (marker === "#" || marker === "@") {
+      if (q?.prompt) flush();
+      const list = value
+        ? value.split(marker === "#" ? "/" : ",").map((t) => t.trim())
+        : [];
+      if (marker === "#") folder = list.filter(Boolean).length ? list : folder;
+      else tags = list.filter(Boolean);
+      if (q) Object.assign(q, { folder, tags });
+      return;
+    }
+    if (marker === "?") {
+      if (!q || q.prompt) start(line, value);
+      else q.prompt = value;
+      return;
+    }
+    if (marker === "*" && /^\d+([.,]\d+)?$/.test(value.replace(/\s/g, ""))) {
+      if (!q) return;
+      const w = Number(value.replace(/\s/g, "").replace(",", "."));
+      if (w > 0) q.weight = w;
+      else q.notes.push("Вагу пропущено: вона має бути більшою за нуль.");
+      return;
+    }
+    if (marker === "~") {
+      if (!q) start(line);
+      q.written = true;
+      if (value) q.notes.push("Текст після ~ пропущено.");
+      return;
+    }
+    if (marker === "+" || marker === "-" || marker === "*") {
+      if (!q) start(line);
+      if (value) option(value, marker === "+");
+      return;
+    }
+    const key = s.match(answerKey);
+    if (key && q?.options.length) {
+      for (const l of key[2]
+        .toUpperCase()
+        .split(/[\s,;]+/)
+        .filter(Boolean)) {
+        const id = q.labels[l.replace(/[).]$/, "")];
+        if (id && !q.correct.includes(id)) q.correct.push(id);
+      }
+      if (!q.correct.length)
+        q.notes.push("Не вдалося прочитати рядок з відповіддю.");
+      return;
+    }
+    const labelled = s.match(letter);
+    if (labelled && q?.prompt && !q.written) {
+      const o = option(labelled[2].trim(), false);
+      q.labels[labelled[1].toUpperCase()] = o.id;
+      return;
+    }
+    const number = s.match(numbered);
+    const done = !q || q.options.length || q.written;
+    if (number && (done || !q.prompt)) {
+      start(line, number[1].trim());
+      return;
+    }
+    if (done) {
+      if (q?.options.length && !wasBlank) {
+        q.options[q.options.length - 1].text += " " + s;
+        return;
+      }
+      start(line, s);
+      return;
+    }
+    q.prompt = q.prompt ? q.prompt + "\n" + s : s;
   });
   flush();
   return rows;
