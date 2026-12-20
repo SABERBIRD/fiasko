@@ -26,6 +26,6 @@ test("quoted CSV protects spreadsheet formulas and preserves newlines", () => {
 });
 test("six calendar months clamp to leap day, independent freshness thresholds", () => {
   assert.equal(profileCutoff(Date.UTC(2024, 7, 31)), Date.UTC(2024, 1, 29));
-  assert.notEqual(freshness(30000), freshness(30001));
   assert.notEqual(freshness(60000), freshness(60001));
+  assert.notEqual(freshness(120000), freshness(120001));
 });

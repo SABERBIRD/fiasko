@@ -68,7 +68,13 @@ function liveClock(run, ticket) {
     ].join(" · ");
     for (const node of section.querySelectorAll("[data-contact]")) {
       const a = active.find((a) => a.id === node.dataset.contact);
-      if (a) node.textContent = contactLine(a, delayed ? run.now : now);
+      // Presence from the class socket counts as contact too.
+      const seen = run.presence?.seen?.[a.id] ?? 0;
+      if (a)
+        node.textContent = contactLine(
+          { ...a, received: Math.max(a.received, seen) },
+          delayed ? run.now : now,
+        );
     }
   }
   const timer = setInterval(() => {

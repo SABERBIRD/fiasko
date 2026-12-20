@@ -172,8 +172,30 @@ async function api(req, env, url) {
     return b;
   }
   const agent = signedAgent(req);
-  if (role === "join") return admission(sql, await body(), now, agent);
-  if (role === "attempt") return student(sql, await body(), now, env.DB, agent);
+  if (role === "join") {
+    const b = await body();
+    const res = await admission(sql, b, now, agent);
+    if (b.seat && env.ROOMS) {
+      const run = await sql(
+        "SELECT id FROM runs WHERE link=?",
+        await digest(clean(b.link)),
+      ).first();
+      await pokeRoom(env, run?.id);
+    }
+    return res;
+  }
+  if (role === "attempt") {
+    const b = await body();
+    const res = await student(sql, b, now, env.DB, agent);
+    if (env.ROOMS && !b.media && typeof b.token === "string") {
+      const row = await sql(
+        "SELECT run FROM attempts WHERE writer=? AND current=1",
+        await digest(b.token),
+      ).first();
+      await pokeRoom(env, row?.run);
+    }
+    return res;
+  }
   if (kind === "session" && !id && method === "POST") {
     const source = await digest(req.headers.get("CF-Connecting-IP") || "local");
     await sql("DELETE FROM login_limits WHERE until_ms<=?", now).run();
@@ -230,6 +252,20 @@ async function api(req, env, url) {
     );
   if (kind === "privacy" && !id)
     return privacy(sql, env.DB, owner, method, body, now);
+  if (kind === "runs" && id && method !== "GET") {
+    const res = await classroom({
+      sql,
+      owner,
+      method,
+      id,
+      now,
+      body,
+      db: env.DB,
+      attemptId: url.searchParams.get("attempt"),
+    });
+    await pokeRoom(env, id, { students: true });
+    return res;
+  }
   if (kind === "runs")
     return classroom({
       sql,
@@ -436,6 +472,65 @@ async function api(req, env, url) {
   requireValue(result.meta.changes, conflict, 409);
   return reply({});
 }
+// WebSocket entry points (room.js). Without the ROOMS binding the pages keep
+// using plain HTTP, which stays fully supported.
+function socketCheck(req, env, url) {
+  requireValue(
+    req.headers.get("Upgrade") === "websocket",
+    "Потрібне постійне з’єднання.",
+    426,
+  );
+  requireValue(env.ROOMS, "Постійне з’єднання недоступне.", 503);
+  requireValue(
+    req.headers.get("Origin") === url.origin,
+    "Доступ заборонено.",
+    403,
+  );
+}
+async function studentSocket(req, env, url) {
+  socketCheck(req, env, url);
+  requireValue(!signedAgent(req), agentMessage, 403);
+  // Browsers cannot set headers on a WebSocket, so the page sends its token
+  // as the second subprotocol: new WebSocket(url, ["fiasko", token]).
+  const [name, token] = (req.headers.get("Sec-WebSocket-Protocol") || "")
+    .split(",")
+    .map((s) => s.trim());
+  requireValue(
+    name === "fiasko" && /^[0-9a-f-]{72}$/.test(token ?? ""),
+    "Доступ припинено. Зверніться до вчителя.",
+    403,
+  );
+  const row = await env.DB.prepare(
+    "SELECT id,run FROM attempts WHERE writer=? AND current=1",
+  )
+    .bind(await digest(token))
+    .first();
+  requireValue(row, "Доступ припинено. Зверніться до вчителя.", 403);
+  const headers = new Headers(req.headers);
+  headers.set("X-Attempt", row.id);
+  return env.ROOMS.get(env.ROOMS.idFromName(row.run)).fetch(
+    "https://room/student",
+    { headers },
+  );
+}
+async function teacherSocket(req, env, url) {
+  socketCheck(req, env, url);
+  const id = url.pathname.split("/")[4];
+  const key = await digest(
+    req.headers.get("Cookie")?.match(/(?:^|;\s*)__Host-teacher=([^;]+)/)?.[1] ||
+      "",
+  );
+  const run = await env.DB.prepare(
+    "SELECT r.id FROM sessions s JOIN runs r ON r.owner=s.owner WHERE s.digest=? AND s.expires>? AND r.id=?",
+  )
+    .bind(key, Date.now(), id)
+    .first();
+  requireValue(run, "Увійдіть до кабінету.", 401);
+  return env.ROOMS.get(env.ROOMS.idFromName(run.id)).fetch(
+    "https://room/teacher",
+    { headers: req.headers },
+  );
+}
 export default {
   async scheduled(event, env) {
     await expireHistory(env.DB, event.scheduledTime);
@@ -459,6 +554,10 @@ export default {
         },
       });
     try {
+      if (url.pathname === "/api/attempt/socket")
+        return await studentSocket(req, env, url);
+      if (/^\/api\/teacher\/runs\/[^/]+\/socket$/.test(url.pathname))
+        return await teacherSocket(req, env, url);
       return await api(req, env, url);
     } catch (e) {
       return e instanceof Response

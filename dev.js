@@ -10,6 +10,7 @@ export async function start(password, persist = false) {
     host: "127.0.0.1",
     port: 0,
     d1Databases: ["DB"],
+    durableObjects: { ROOMS: { className: "ClassRoom", useSQLite: true } },
     d1Persist: persist ? ".local" : false,
     bindings: {
       TEACHER_SHA256: createHash("sha256").update(password).digest("hex"),

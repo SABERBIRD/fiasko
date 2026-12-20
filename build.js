@@ -81,6 +81,7 @@ writeFileSync(
       "dashboard.js",
       "replay.js",
       "replay-api.js",
+      "room.js",
       "worker.js",
     ]
       .map((f) =>

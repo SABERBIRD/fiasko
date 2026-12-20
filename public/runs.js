@@ -412,8 +412,20 @@ async function runView(id, link) {
   }
   render(r);
   refreshClock(false);
+  // The class object (room.js) pushes "changed" hints and who is connected.
+  // Without the socket the page polls every 10 s as before; with it, only
+  // every 60 s as a safety net.
+  let socket = null,
+    pollTimer = 0,
+    polling = false;
+  function later(delay) {
+    clearTimeout(pollTimer);
+    if (ticket === generation && !r.closed) pollTimer = setTimeout(poll, delay);
+  }
   async function poll() {
-    if (ticket !== generation) return;
+    if (ticket !== generation) return socket?.close();
+    if (polling) return later(1000);
+    polling = true;
     try {
       const next = await api(path + "/changes?after=" + r.cursor);
       if (ticket !== generation) return;
@@ -425,10 +437,53 @@ async function runView(id, link) {
       refreshClock(false);
     } catch {
       if (ticket === generation) refreshClock(true);
+    } finally {
+      polling = false;
     }
-    if (ticket === generation) setTimeout(poll, 10000);
+    later(socket?.readyState === 1 ? 60000 : 10000);
   }
-  if (!r.closed) setTimeout(poll, 10000);
+  function listen() {
+    if (ticket !== generation || r.closed || !window.WebSocket) return;
+    try {
+      socket = new WebSocket(
+        location.origin.replace(/^http/, "ws") +
+          "/api/teacher/" +
+          path +
+          "/socket",
+      );
+    } catch {
+      return;
+    }
+    const keep = setInterval(() => {
+      if (ticket !== generation) {
+        clearInterval(keep);
+        socket?.close();
+      } else if (socket?.readyState === 1)
+        socket.send(JSON.stringify({ t: "presence" }));
+    }, 50000);
+    socket.onmessage = (e) => {
+      if (ticket !== generation) return socket.close();
+      let m;
+      try {
+        m = JSON.parse(e.data);
+      } catch {
+        return;
+      }
+      if (m.t === "presence") {
+        r.presence = m;
+        refreshClock(false);
+      } else if (m.t === "changed") later(800);
+    };
+    socket.onopen = () => socket.send(JSON.stringify({ t: "presence" }));
+    socket.onclose = () => {
+      clearInterval(keep);
+      socket = null;
+      if (ticket === generation && !r.closed)
+        setTimeout(listen, 15000 * (0.5 + Math.random()));
+    };
+  }
+  listen();
+  if (!r.closed) later(10000);
 }
 async function privacyPage(ticket) {
   const { days, students } = await api("privacy");

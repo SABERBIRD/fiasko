@@ -17,7 +17,95 @@ let segment = uuid(),
 const timer = el("strong"),
   indicator = el("p");
 indicator.setAttribute("role", "status");
+// One WebSocket to the class (room.js, docs/architecture.md). It carries the
+// same request bodies as HTTP; whenever it is closed or slow, the request goes
+// over HTTP instead, so a bad network never blocks the test. Everything stays
+// recorded locally first, as before.
+const channel = {
+  ws: null,
+  open: false,
+  retry: 0,
+  tries: 0,
+  ping: 0,
+  id: 0,
+  waiting: new Map(),
+};
+function connect() {
+  if (stopped || !token || channel.ws || channel.retry || !window.WebSocket)
+    return;
+  let ws;
+  try {
+    ws = new WebSocket(
+      location.origin.replace(/^http/, "ws") + "/api/attempt/socket",
+      ["fiasko", token],
+    );
+  } catch {
+    return;
+  }
+  channel.ws = ws;
+  ws.onopen = () => {
+    channel.open = true;
+    channel.tries = 0;
+    // Answered by the server without waking the class object.
+    channel.ping = setInterval(
+      () => ws.readyState === 1 && ws.send("ping"),
+      45000,
+    );
+    sync();
+  };
+  ws.onmessage = (e) => {
+    if (e.data === "pong") return;
+    let m;
+    try {
+      m = JSON.parse(e.data);
+    } catch {
+      return;
+    }
+    if (m.t === "reply") channel.waiting.get(m.id)?.(m);
+    else if (m.t === "poke") schedule(0);
+  };
+  ws.onclose = () => {
+    clearInterval(channel.ping);
+    Object.assign(channel, { ws: null, open: false });
+    for (const done of [...channel.waiting.values()]) done(null);
+    if (stopped) return;
+    // Back off with jitter so a whole class does not reconnect at once.
+    channel.tries++;
+    const wait =
+      Math.min(30000, 1000 * 2 ** Math.min(channel.tries, 5)) *
+      (0.5 + Math.random());
+    channel.retry = setTimeout(() => {
+      channel.retry = 0;
+      connect();
+    }, wait);
+  };
+}
+function viaLink(data) {
+  return new Promise((resolve) => {
+    const id = ++channel.id;
+    const timer = setTimeout(() => done(null), 12000);
+    function done(m) {
+      clearTimeout(timer);
+      channel.waiting.delete(id);
+      resolve(m);
+    }
+    channel.waiting.set(id, done);
+    try {
+      channel.ws.send(JSON.stringify({ t: "request", id, body: data }));
+    } catch {
+      done(null);
+    }
+  });
+}
 async function request(route, data) {
+  if (route === "attempt" && channel.open && !data.media) {
+    const m = await viaLink(data);
+    if (m) {
+      if (m.status >= 400)
+        throw Object.assign(Error(m.data?.error), { code: m.status });
+      return m.data;
+    }
+  }
   let res;
   try {
     res = await fetch("/api/" + route, {
@@ -76,6 +164,28 @@ function record(kind, payload = {}) {
   if (storageFailed && !busy && !failures) schedule(400);
   dirty = true;
   persist();
+  if (!storageFailed) planSend(kind);
+}
+// Send when something real happened: an answer a few seconds after the last
+// change (at most every 10 s while typing), leaving the tab and finishing at
+// once. Moving between questions, selections and the mouse are recorded and
+// travel with the next send.
+const sendNow = new Set(["submit", "timeout"]),
+  sendSoon = new Set(["edit", "toggle", "clear"]);
+let firstUnsent = 0;
+function planSend(kind) {
+  if (stopped || failures) return;
+  if (
+    sendNow.has(kind) ||
+    (kind === "visibility" && document.visibilityState === "hidden")
+  ) {
+    firstUnsent = 0;
+    return schedule(0);
+  }
+  if (!sendSoon.has(kind)) return;
+  const t = Date.now();
+  firstUnsent ||= t;
+  schedule(Math.max(0, Math.min(3000, firstUnsent + 10000 - t)));
 }
 let profileInfo = {};
 function browserProfile({ scope, history }) {
@@ -495,6 +605,8 @@ async function sync() {
   }
   busy = true;
   clearTimeout(network);
+  firstUnsent = 0;
+  connect();
   try {
     if (local && !local.pending && (dirty || local.intent)) {
       local.pending = snapshot();
@@ -566,6 +678,7 @@ async function sync() {
         await request("attempt", { token, ...snapshot() }).catch(() => {});
       }
       stopped = true;
+      channel.ws?.close();
       await clearImages();
       if (editor) editor.disabled = true;
       indicator.textContent = e.message + " Зміни не підтверджено.";
@@ -574,9 +687,15 @@ async function sync() {
     busy = false;
     const delay = failures
       ? Math.min(60000, 1000 * 2 ** Math.min(failures - 1, 6))
-      : editor
-        ? 15000
-        : 5000;
+      : channel.open
+        ? // The class tells the page about starts and extensions, so this is
+          // only a safety check.
+          editor
+          ? 180000
+          : 60000
+        : editor
+          ? 15000
+          : 5000;
     schedule(followUp ? 0 : delay);
     followUp = false;
   }

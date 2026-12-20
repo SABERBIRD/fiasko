@@ -48,7 +48,22 @@ Prefer one append per changed batch and compact checkpoints over per-event rows.
 
 ## Target: one persistent connection per class (agreed 20 December 2026)
 
-Agreed with the owner as the target for the rebuild together with encryption and the new screens. Not built yet; nothing changes in the current code before that rebuild.
+Agreed with the owner as the target. On 20 December 2026 he asked to build the network logic now, without redrawing screens; it is in the working branch, not released.
+
+What is built (`room.js`, `public/student.js`, `public/runs.js`):
+- `ClassRoom` Durable Object, one per run (`idFromName(run id)`), binding `ROOMS`, SQLite-backed. It is only a transport: a student message `{t:"request", id, body}` carries exactly the body of `POST /api/attempt` and is handled by the same `student()` function; the reply is `{t:"reply", id, status, data}`.
+- Student socket: `GET /api/attempt/socket`, token sent as the second WebSocket subprotocol (`["fiasko", token]`), Origin must match, self-announced AI agents refused (docs/agents.md). Teacher socket: `GET /api/teacher/runs/:id/socket` with the session cookie.
+- Pages send the text `ping` every 45 s; the runtime answers `pong` without waking the object, and the time of the last ping is the student's presence. The teacher gets `{t:"presence", now, seen}` on connect, on every change in who is connected and on request every 50 s.
+- After a student message, a join, a student request over HTTP or any teacher action on the run, the teacher's sockets get `{t:"changed"}` and fetch the delta with `/changes` as before. Teacher actions also send `{t:"poke"}` to students, who then sync at once (start, extensions, closing).
+- Student page: the socket is opened after the token is known; requests use it when open and fall back to HTTP when it is closed or gives no answer in 12 s. Reconnection uses exponential backoff with jitter (up to about 30 s). Answers are sent 3 s after the last change (at most every 10 s while typing), leaving the tab and finishing at once; other events are recorded and go with the next send. With the socket open, the safety sync runs every 3 minutes (60 s in the lobby) instead of every 15 s (5 s).
+- Teacher page: polls every 60 s while the socket is open, otherwise every 10 s as before. Connection freshness thresholds are 60 s and 120 s.
+- Without the `ROOMS` binding (today's production) the socket routes answer 503 and everything keeps working over HTTP.
+
+Not done yet:
+- The deploy script does not yet add the `ROOMS` binding and the Durable Object migration; to be added and checked at release.
+- Batching journal writes inside the object (it still writes each batch to D1 as the HTTP route does).
+- Everything on screens: how presence, reconnection and "дані запізнюються" look on the new class screen and the student page.
+- Encryption: the socket will carry encrypted batches unchanged (see encryption.md); the object never needs to read them.
 
 - Each running class is one Cloudflare Durable Object. The student's page keeps one WebSocket to it, and so does the teacher's class screen. The object uses the WebSocket Hibernation API, so an idle class costs no duration, and keep-alive pings are protocol pings that are not billed.
 - Cloudflare bills 20 incoming WebSocket messages as one request. The teacher gets updates pushed instead of polling every 10 seconds.

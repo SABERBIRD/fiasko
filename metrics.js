@@ -30,9 +30,10 @@ export function profileCutoff(now) {
   return date.getTime();
 }
 export function freshness(age) {
-  return age <= 30000
+  // Pages on the class socket ping every 45 s (room.js).
+  return age <= 60000
     ? "зв’язок є"
-    : age <= 60000
+    : age <= 120000
       ? "затримка"
       : "стан зв’язку невідомий";
 }
