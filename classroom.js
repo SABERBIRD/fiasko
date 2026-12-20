@@ -124,7 +124,7 @@ async function finishExpired(sql, r, a, now) {
   requireValue(result.meta.changes, "Оновіть стан спроби.", 409);
   return { ...a, submitted: now, receipt, revision: a.revision + 1 };
 }
-async function admission(sql, b, now) {
+async function admission(sql, b, now, agent = false) {
   const hash = await digest(clean(b.link));
   const row = await sql(
     "SELECT * FROM runs WHERE link=? AND closed IS NULL AND expires>?",
@@ -133,6 +133,13 @@ async function admission(sql, b, now) {
   ).first();
   requireValue(row, "Вхід закрито або посилання застаріло.", 404);
   const r = unpackRun(row);
+  if (agent)
+    await refuseAgent(
+      sql,
+      r.id,
+      r.data.roster.some((s) => s.seat === b.seat) ? b.seat : null,
+      now,
+    );
   const latest = await sql(
     "SELECT COALESCE(MAX(extra),0) AS extra FROM attempts WHERE run=? AND current=1 AND submitted IS NULL",
     r.id,
@@ -198,7 +205,7 @@ async function admission(sql, b, now) {
   }
   return reply({ token });
 }
-async function student(sql, b, now, db) {
+async function student(sql, b, now, db, agent = false) {
   const writer = await digest(clean(b.token));
   const row = await sql(
     "SELECT * FROM attempts WHERE writer=? AND current=1",
@@ -222,6 +229,7 @@ async function student(sql, b, now, db) {
     }
     throw reply({ error: "Доступ припинено. Зверніться до вчителя." }, 403);
   }
+  if (agent) await refuseAgent(sql, row.run, row.seat, now);
   let a = unpackAttempt(row);
   const r = unpackRun(
     await sql("SELECT * FROM runs WHERE id=?", a.run).first(),

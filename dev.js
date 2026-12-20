@@ -23,6 +23,7 @@ export async function start(password, persist = false) {
     deliveries: "0004_resilience",
     activity: "0005_dashboard",
     media: "0006_media",
+    agent_marks: "0007_agents",
   })) {
     if (
       await db

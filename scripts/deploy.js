@@ -117,7 +117,7 @@ for (let i = 0; i < 18; i++) {
       redirect: "manual",
       signal: AbortSignal.timeout(8000),
     }).catch(() => null);
-  const home = await check("/");
+  const home = await check("/teacher");
   if (
     home?.status === 200 &&
     (await home.text()).includes("/app.js") &&

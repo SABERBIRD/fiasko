@@ -1,6 +1,6 @@
 # Protection against AI agents
 
-Status: direction agreed with the owner on 20 December 2026. Not implemented yet.
+Status: direction agreed with the owner on 20 December 2026. Measures 1 to 3 are built in the working branch; 4 and 5 are not built yet.
 
 A student can hand the test link to an AI. The goal is that a plain AI reading of the link sees nothing useful, that agents which announce themselves are stopped, and that the teacher gets marks for anything that looks automated. Nothing here gives an automatic verdict: the project rule in `AGENTS.md` (no device fingerprinting, no automatic misconduct verdicts) still applies.
 
@@ -15,7 +15,8 @@ No measure stops a determined student completely. An agent that looks at the scr
 
 ### 1. Bare public pages
 
-- The home page says only that this is a testing site, a few words about the design and a link to the repository. No sign-in form for students, no list of tests.
+- The home page (`/`) says only that this is a testing site, a few words about the design and a link to the repository, plus a plain link to the teacher's cabinet. No sign-in form for students, no list of tests, no scripts.
+- The teacher's cabinet lives at `/teacher`.
 - Every page sends `X-Robots-Tag: noindex, nofollow`. `robots.txt` disallows everything except the home page.
 - Link previews (Open Graph, Twitter cards) carry the site name only, never a test title, class name or teacher name.
 - The join page stays an empty shell until a seat is claimed and the run has started. Questions are never in the HTML.
@@ -30,7 +31,8 @@ Some agents (ChatGPT agent, Goose, Browserbase, Anchor and others) sign their re
 
 - The Worker refuses the join and answer endpoints when a request carries a `Signature-Agent` header or a known agent user-agent token. Verifying the signature is not needed for this: nobody adds these headers by mistake, and a false header only blocks its sender.
 - The student page then shows «Цей тест не можна проходити через ШІ-агента».
-- The teacher sees a mark on the seat: «намагався зайти ШІ-агент», with the time.
+- The teacher sees «Намагався зайти ШІ-агент» on the class screen with the time and the chosen name, if any. Marks are kept per run (at most 50) in `agent_marks` and removed with the run. A request with an unknown link records nothing.
+- Recognised: the `Signature-Agent` header, and the user-agent tokens `ChatGPT-User`, `Claude-User` and `Perplexity-User` that assistants send when they open a page for a user.
 - The token list lives in one place in the code and is updated by hand. Cloudflare's own signed-agent controls are Enterprise-only for now; revisit if they reach the free plan.
 - Agents built into the student's own browser do not sign requests. Measure 4 covers them.
 

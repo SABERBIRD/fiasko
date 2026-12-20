@@ -1,9 +1,31 @@
 /* The build prepends the static assets map. */
+const robots = { "X-Robots-Tag": "noindex, nofollow" };
 const reply = (data, status = 200, headers = {}) =>
   Response.json(data, {
     status,
-    headers: { "Cache-Control": "no-store", ...headers },
+    headers: { "Cache-Control": "no-store", ...robots, ...headers },
   });
+// AI agents that announce themselves: Web Bot Auth signatures (ChatGPT agent
+// and others) or the documented user-agent tokens of assistants fetching a page
+// for a user. See docs/agents.md. Nobody sends these by mistake.
+const agentTokens = /\b(ChatGPT-User|Claude-User|Perplexity-User)\b/i;
+const agentMessage = "Цей тест не можна проходити через ШІ-агента.";
+function signedAgent(req) {
+  return (
+    req.headers.has("Signature-Agent") ||
+    agentTokens.test(req.headers.get("User-Agent") || "")
+  );
+}
+async function refuseAgent(sql, run, seat, now) {
+  await sql(
+    "INSERT INTO agent_marks(run,seat,at) SELECT ?,?,? WHERE (SELECT count(*) FROM agent_marks WHERE run=?)<50",
+    run,
+    seat,
+    now,
+    run,
+  ).run();
+  throw reply({ error: agentMessage }, 403);
+}
 function requireValue(
   value,
   message = "Перевірте введені дані.",
@@ -149,8 +171,9 @@ async function api(req, env, url) {
     requireValue(b && typeof b === "object");
     return b;
   }
-  if (role === "join") return admission(sql, await body(), now);
-  if (role === "attempt") return student(sql, await body(), now, env.DB);
+  const agent = signedAgent(req);
+  if (role === "join") return admission(sql, await body(), now, agent);
+  if (role === "attempt") return student(sql, await body(), now, env.DB, agent);
   if (kind === "session" && !id && method === "POST") {
     const source = await digest(req.headers.get("CF-Connecting-IP") || "local");
     await sql("DELETE FROM login_limits WHERE until_ms<=?", now).run();
@@ -420,9 +443,15 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     const asset = Object.hasOwn(assets, url.pathname) && assets[url.pathname];
+    if (asset && url.pathname === "/join" && signedAgent(req))
+      return new Response(agentMessage, {
+        status: 403,
+        headers: { ...robots, "Content-Type": "text/plain; charset=utf-8" },
+      });
     if (asset && req.method === "GET")
       return new Response(asset[1], {
         headers: {
+          ...robots,
           "Referrer-Policy": "no-referrer",
           "Content-Type": asset[0] + "; charset=utf-8",
           "Content-Security-Policy":

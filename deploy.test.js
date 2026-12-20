@@ -25,7 +25,7 @@ test("Deploy twice, preserve data and reject an unrelated Worker", async (t) => 
     const { pathname, hostname } = new URL(url);
     if (hostname === "fiasko.test.workers.dev") {
       assert.equal(init.headers, undefined);
-      return pathname === "/"
+      return pathname === "/teacher"
         ? new Response("/app.js")
         : new Response("", { status: 401 });
     }
@@ -72,7 +72,7 @@ test("Deploy twice, preserve data and reject an unrelated Worker", async (t) => 
   await import("./scripts/deploy.js?second");
   assert.equal(
     db.prepare("SELECT count(*) AS n FROM fiasko_migrations").get().n,
-    6,
+    7,
   );
   assert.equal(db.prepare("SELECT count(*) AS n FROM owners").get().n, 2);
   worker.tags = [];

@@ -604,7 +604,7 @@ export async function classroomChecks(
             return original.apply(this, args);
           };
         });
-        await teacherPage.goto(origin);
+        await teacherPage.goto(origin + "/teacher");
         await teacherPage.getByLabel("Ключ учителя").fill(password);
         await click(teacherPage, "Увійти");
         await click(teacherPage, "Проведення");

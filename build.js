@@ -3,7 +3,8 @@ import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 mkdirSync("dist", { recursive: true });
 const assets = {};
 for (const [path, file, mime] of [
-  ["/", "index.html", "text/html"],
+  ["/", "home.html", "text/html"],
+  ["/teacher", "index.html", "text/html"],
   ["/app.js", "app.js", "text/javascript"],
   ["/style.css", "style.css", "text/css"],
 ]) {
@@ -22,9 +23,13 @@ assets["/app.js"][1] +=
   JSON.stringify(prompts) +
   ";\n" +
   readFileSync("public/author.js", "utf8");
+assets["/robots.txt"] = [
+  "text/plain",
+  "User-agent: *\nAllow: /$\nDisallow: /\n",
+];
 assets["/join"] = [
   "text/html",
-  assets["/"][1]
+  assets["/teacher"][1]
     .replace("/app.js", "/student.js")
     .replace("Кабінет учителя", "Тест"),
 ];

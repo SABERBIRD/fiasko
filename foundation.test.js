@@ -142,7 +142,7 @@ test("Foundation", async (t) => {
       const click = (name) =>
         page.getByRole("button", { name, exact: true }).click();
       const fill = (name, value) => page.getByLabel(name).fill(value);
-      await page.goto(origin);
+      await page.goto(origin + "/teacher");
       await fill("Ключ учителя", password);
       await click("Увійти");
       await click("Класи");
@@ -217,7 +217,10 @@ test("Foundation", async (t) => {
       await fill("Нова вага", "4");
       page.once("dialog", (d) => d.accept());
       await click("Змінити вагу");
-      await page.getByText(/Вага 4$/).first().waitFor();
+      await page
+        .getByText(/Вага 4$/)
+        .first()
+        .waitFor();
       await fill("Пошук", "Київ");
       await click("Вибрати всі знайдені");
       await click("Експорт");

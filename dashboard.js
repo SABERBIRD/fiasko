@@ -192,8 +192,15 @@ async function changes(sql, owner, id, after, now) {
     id,
   ).first();
   const expires = Math.min(r.expires, deadline(r, latest) ?? r.expires);
+  const agents = (
+    await sql(
+      "SELECT seat,at FROM agent_marks WHERE run=? ORDER BY at DESC LIMIT 20",
+      id,
+    ).all()
+  ).results;
   return reply({
     id,
+    agents,
     cursor: entries.at(-1)?.cursor ?? after,
     revision: r.revision,
     now,

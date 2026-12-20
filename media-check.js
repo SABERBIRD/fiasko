@@ -20,7 +20,7 @@ export async function mediaChecks(t, { origin, teacher, password, call }) {
           assert.ok(res.ok, path + " " + data.error);
           return data;
         };
-        await page.goto(origin);
+        await page.goto(origin + "/teacher");
         await page.getByLabel("Ключ учителя").fill(password);
         await click("Увійти");
         await click("Банк питань");

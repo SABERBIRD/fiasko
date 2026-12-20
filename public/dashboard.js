@@ -94,6 +94,23 @@ function pulse(dot) {
 }
 function matchesPanel(run) {
   const panel = el("div");
+  if (run.agents?.length) {
+    const article = el("article", el("h2", "Намагався зайти ШІ-агент"));
+    for (const x of run.agents)
+      article.append(
+        el(
+          "p",
+          timeText(x.at) +
+            (x.seat
+              ? " · " + (run.roster.find((s) => s.seat === x.seat)?.name ?? "")
+              : " · ім’я не вибрано"),
+        ),
+      );
+    article.append(
+      "Агент сам повідомив, що він ШІ. Сайт його не пустив. Це спостереження, не доказ, що учень списував.",
+    );
+    panel.append(article);
+  }
   const groups = new Map();
   for (const a of run.attempts) {
     for (const o of a.observations) {
