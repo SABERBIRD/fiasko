@@ -2,6 +2,16 @@
 
 Status: agreed direction (December 2026), not implemented. The product owner chose to keep data on the server but encrypted so that only the teacher can read it, in the style of Proton and Bitwarden. Each teacher has their own keys; one teacher's data is never readable with another teacher's key.
 
+## Owner's decision: the teacher key is the only secret (20 December 2026)
+
+This overrides the account, password and recovery-phrase parts below where they differ.
+
+- There are no accounts, emails, passwords or recovery phrases. The existing teacher key (a random 22-character value the owner gives to the teacher) stays the only way in, and it is also what the teacher's data is encrypted with.
+- There is no open registration: the service runs on free plans, and several teachers could use up the limits. More teachers may be added later by the owner.
+- The key never leaves the teacher's browser. To sign in, the browser sends SHA-256 of the key, which the Worker compares with the `TEACHER_SHA256` secret as today. For encryption, the browser stretches the key with PBKDF2-HMAC-SHA256 (600,000 iterations, salt stored on the server) and derives the account key wrapping key with HKDF. The server never sees the key itself, so it cannot decrypt anything. SHA-256 of a random 22-character key cannot be turned back into the key.
+- If the key is lost, nobody, including the owner and the service, can read the encrypted data again. The owner keeps a copy of the key.
+- An earlier attempt with accounts (email, password, recovery phrase) was built and reverted the same day.
+
 ## How others do it
 
 - **Proton.** The private key is generated in the browser and encrypted with the user's password before upload. The password is hashed with bcrypt and a per-user salt; the result encrypts the key with AES-256. A recovery phrase, generated at sign-up and never stored on the server, encrypts a backup copy of the account key; an optional recovery file does the same. Resetting the password without either makes old data unreadable. [Private key storage](https://proton.me/support/how-is-the-private-key-stored), [data recovery](https://proton.me/blog/data-recovery-end-to-end-encryption).
@@ -54,6 +64,6 @@ The server still sees, because it must route and time things: account email, tha
 
 ## Decisions still open
 
+- Whether to support changing the teacher key (re-wrapping the account key with a new one).
 - Whether students get result counts only while the teacher's live view is open (as above) or the feature is dropped.
 - PBKDF2 only, or Argon2id through WebAssembly on the teacher side.
-- Whether to offer a downloadable recovery file in addition to the recovery phrase.
