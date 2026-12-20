@@ -79,6 +79,23 @@ Consequences for the design:
 - No heavy work in the student's page while the socket reconnects; the test UI never waits for the network.
 - If WebSocket is unavailable (blocked by a school proxy), fall back to sending the same batches over plain HTTP.
 
+## Storage: the class room during a test, one file per run after (agreed 20 December 2026)
+
+The owner chose this option on 20 December 2026 after comparing it with keeping live data in D1. Everything stays sealed (encryption.md); the server only moves and stores boxes.
+
+- **During a test** the run's `ClassRoom` Durable Object keeps the live data in its own SQLite storage: attempts with their sealed answers, deliveries, sealed history batches and conflicts. The room is awake for the lesson anyway because of the connection, so keeping the data there adds little cost, and nothing lives in D1 while learners write. If the room restarts, its storage survives; learners' phones also keep their own copy until the receipt.
+- **When the test is finished** (the teacher presses «Завершити тест», or the time and the grace period run out) the room writes the run to R2 as files and empties its storage:
+  - `runs/<owner>/<run>/answers-v<n>.json`: plans, sealed answers, attempt keys, receipts, times and conflicts. Kept for good.
+  - `runs/<owner>/<run>/history-v<n>.json`: sealed replay batches. Deleted after the retention period (deletes are free), so expiry never rewrites the answers file.
+  - A rewrite (for example accepting a late draft) writes version n+1 and keeps version n until n+1 is written.
+- **Grades and points** are small sealed records in D1 (`reviews`: run, attempt, box, revision), saved a few seconds after the teacher's last change, so the big file is never rewritten for a grade.
+- **Pictures** are separate R2 objects `media/<owner>/<id>`, sealed in chunks.
+- **D1** keeps only an index: the sealed documents (questions, classes, tests, settings), the run list (id, times, link digest, the teacher's sealed copy, where the files are), reviews, browser observations and agent marks.
+- The learner's token starts with the run id, so the Worker sends each request straight to the right room without a database lookup.
+- Rough capacity (estimate; 5 lessons of 45 minutes with 30 learners a day per teacher): free plan about 7 teachers, limited by the rooms' awake time (13,000 GB-s a day); Workers Paid ($5 a month) about 10 teachers included, then roughly $0.5 a month per teacher. History is compressed before sealing; 10 GB of R2 then holds dozens of teachers with 30 days of history. Sources: [Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/), [limits](https://developers.cloudflare.com/durable-objects/platform/limits/), [R2 pricing](https://developers.cloudflare.com/r2/pricing/).
+- Rejected: one R2 object per event or per answer (a class would use thousands of the million free writes a month, and the live view would be slow); live data in D1 with a file at the end (3–4 D1 rows per answer, about 4–5 teachers on the free plan).
+- R2 has to be switched on once in the Cloudflare dashboard before this is released.
+
 ## Foundation storage
 
 Migration 0001 seeds the pilot owner without credentials. The Worker limits sign-in to ten attempts per minute per hashed connecting IP. Session tokens are random and stored only as digests. The public shell contains no teacher records. All record routes use the teacher session and return non-cacheable responses.
