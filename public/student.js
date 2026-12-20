@@ -707,10 +707,12 @@ function textOffset(node, container, offset) {
 }
 function selectionParts() {
   const active = document.activeElement;
-  if (active?.dataset?.part === "answer" && editor?.contains(active))
-    return active.selectionEnd > active.selectionStart
-      ? "answer:" + active.selectionStart + "-" + active.selectionEnd
-      : "";
+  if (
+    active?.dataset?.part === "answer" &&
+    editor?.contains(active) &&
+    active.selectionEnd > active.selectionStart
+  )
+    return "answer:" + active.selectionStart + "-" + active.selectionEnd;
   const sel = getSelection();
   if (!editor || !sel?.rangeCount || sel.isCollapsed) return "";
   const range = sel.getRangeAt(0),
