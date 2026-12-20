@@ -2,7 +2,7 @@
 
 Decisions agreed with the product owner on clickable mockups in December 2026. Reviews check the interface against this page. Visible UI text is Ukrainian.
 
-Status: screen structure is being reworked in new mockups; the main path and the replay screen are agreed.
+Status: screen structure is being reworked in new mockups; the main path, the replay screen and the question blocks are agreed.
 
 ## Teacher navigation
 
@@ -25,6 +25,43 @@ Paste questions as text → launch → see grades, in as few steps as possible.
 
 - Replay is a single screen per learner per attempt, described in [replay](replay.md#agreed-replay-screen-december-2026).
 - Browser observations are switched off by default and the switch is inside «Додатково». A teacher sees only a small mark next to a learner when something happened, such as the same browser used under another name.
+
+## Question blocks (approved 20 December 2026)
+
+Agreed on the mockup page «Фіаско: блоки питань». Every place that shows questions uses these blocks, so questions look the same everywhere.
+
+General rule: one window per list. Questions inside it are separated by a thin line, not wrapped in their own boxes; answer options are plain rows with a circle (one answer) or a square (several answers), without frames. No terminal in these blocks.
+
+### Student: one question per screen
+
+- The window holds the question and its answers; «Назад» and «Далі» are pinned to the bottom of the phone screen, not right under the question.
+- Each time a question opens, its window title bar takes a new colour from the palette, also when the learner returns to a question already seen. The colour never carries meaning.
+- Types: one answer, several answers, picture options, a written answer, a point on a picture. A picture in the question sits between the question text and the answers.
+- Answer options: full-width rows of at least 56 px; the chosen row gets the `selected` background.
+- Point on a picture:
+  - Touch: a tap puts or moves the mark; dragging pans the picture; «+» and «−» zoom (pinch too).
+  - Mouse: once zoomed in, the picture follows the pointer on hover in the opposite direction, so moving to an edge shows that edge; a click puts the mark.
+  - Keyboard: arrow keys pan, Enter puts the mark in the centre of the view, for learners who cannot use a pointer.
+
+### Teacher: editing questions
+
+- One window «новий тест» with the test name and a row of text tools: «Вставити з буфера», «Взяти з банку», «Підказка для ШІ».
+- Only the question being edited is open: its text, type («одна відповідь ▾»), weight, picture and answer rows. The others fold to one line with their number, text and a short type note.
+- The correct answer is set by pressing the circle or square in front of an option. An empty «+ варіант» row and «+ нове питання» line add more.
+- Fields have no boxes: text is edited in place with a dashed underline that becomes solid on focus.
+
+### Teacher: browsing and picking (bank)
+
+- One window: search, then the list with a checkbox per question, the question text, a small picture when there is one and the type on the right.
+- «▸ варіанти» opens all answer options with the correct ones marked. Written questions have no such line.
+- A bar at the bottom: «Вибрано N», «Перенести в тему», «Додати в тест».
+
+### Teacher: a learner's answers
+
+- One window per learner: each question with the learner's answer and the result on the right («✓ 1 з 1», «✗ 0 з 1», «чекає оцінки»).
+- «▸ усі варіанти» opens the other options, with the correct ones and the learner's choice marked.
+- Written answers show the points field inline.
+- **Order:** questions are shuffled for learners, but the teacher always sees them in one fixed order (the test's order) for every learner, so a tricky question stays in the same place from one learner to the next.
 
 ## Visual style
 
@@ -76,9 +113,9 @@ Terminal:
 - **Window:** 2 px `outline` border, square corners, hard shadow `5px 5px 0 outline`, title bar with the title on the left and three decorative dots on the right (12 px circles in the title text colour at 55% opacity; not buttons, default cursor, hidden from screen readers).
 - **Button:** 2 px border, 3 px hard shadow, at least 44 px tall. Primary uses `primary`; secondary uses `window-soft`. Pressed state shifts by the shadow offset and drops the shadow. Visible 3 px focus outline.
 - **Field:** 2 px border on `window`, at least 44 px tall, label above, error text below in the danger colour with the field border changed too.
-- **Answer option:** full-width row, 2 px border, at least 52 px tall, native radio or checkbox; the chosen option gets `selected` and a hard shadow.
+- **Answer option:** full-width row inside one bordered list, separated by thin lines, at least 56 px tall, native radio or checkbox; the chosen option gets the `selected` background (see Question blocks).
 - **Tab:** text button; the current tab gets a border, `window-soft` and a hard shadow.
-- **Terminal:** monospace block with the terminal tokens; data tables inside it are plain `<table>` with dashed header line; progress as `█░` bars with the number beside them; problems shown inverted (`term-text` background).
+- **Terminal:** only for large data, such as the class table or a long event log, never for a couple of lines. A monospace block with the terminal tokens; data tables inside it are plain `<table>` with dashed header line; progress as `█░` bars with the number beside them; problems shown inverted (`term-text` background).
 - **Progress bar and timer:** 2 px bordered track filled with `title-3`; the big timer uses Press Start 2P.
 - **Chips and marks:** short labels with a border, used for states such as «здано», «перевірити» and the browser observation mark.
 - Labels are plain words: no drive letters, paths or file extensions in visible text. Use «9-А · наживо», «фіаско › 9-А › стан класу».
