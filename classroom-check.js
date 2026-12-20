@@ -606,7 +606,7 @@ export async function classroomChecks(
         });
         await teacherPage.goto(origin + "/teacher");
         await teacherPage.getByLabel("Ключ учителя").fill(password);
-        await click(teacherPage, "Увійти ключем");
+        await click(teacherPage, "Увійти");
         await click(teacherPage, "Проведення");
         await teacherPage
           .getByRole("combobox", { name: "Клас", exact: true })

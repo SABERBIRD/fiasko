@@ -144,7 +144,7 @@ test("Foundation", async (t) => {
       const fill = (name, value) => page.getByLabel(name).fill(value);
       await page.goto(origin + "/teacher");
       await fill("Ключ учителя", password);
-      await click("Увійти ключем");
+      await click("Увійти");
       await click("Класи");
       await click("Створити клас");
       await fill("Назва класу", "9-Б");

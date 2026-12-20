@@ -40,7 +40,6 @@ assets["/student.js"] = [
     readFileSync("public/student.js", "utf8"),
 ];
 assets["/app.js"][1] += "\n" + readFileSync("public/runs.js", "utf8");
-assets["/app.js"][1] += "\n" + readFileSync("public/keys.js", "utf8");
 assets["/app.js"][1] +=
   "\n" +
   [
@@ -82,7 +81,6 @@ writeFileSync(
       "dashboard.js",
       "replay.js",
       "replay-api.js",
-      "accounts.js",
       "worker.js",
     ]
       .map((f) =>

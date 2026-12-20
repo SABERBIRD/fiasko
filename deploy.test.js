@@ -72,7 +72,7 @@ test("Deploy twice, preserve data and reject an unrelated Worker", async (t) => 
   await import("./scripts/deploy.js?second");
   assert.equal(
     db.prepare("SELECT count(*) AS n FROM fiasko_migrations").get().n,
-    8,
+    7,
   );
   assert.equal(db.prepare("SELECT count(*) AS n FROM owners").get().n, 2);
   worker.tags = [];

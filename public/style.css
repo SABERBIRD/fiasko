@@ -237,10 +237,3 @@ img {
 input[type="file"] {
   max-width: 100%;
 }
-
-.phrase code {
-  font-size: 1.25rem;
-  letter-spacing: 0.05em;
-  user-select: all;
-  overflow-wrap: anywhere;
-}
