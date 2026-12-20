@@ -21,6 +21,16 @@ Terms used in UI and discussion: «відтворення» is the whole screen 
 - Selection is mapped to content, not to the screen: record the element (question text, option, answer field) and the character range inside it. The teacher's view highlights the same text. Select-all highlights every block.
 - While the learner was away from the tab, the centre shows a notice with the elapsed time of that interval. The notice disappears once the learner returns.
 
+### Recording format (built in the working branch, December 2026)
+
+- Content elements on the student page carry `data-part`: `prompt`, `o:<option id>` and `answer`.
+- `selection` events carry `parts`, a string like `prompt:0-12;o:a:0-5;answer:3-9`: the element and the character range inside it, joined by `;`, at most 500 characters. A selection across several blocks lists every block, so select-all highlights everything. Older journals with `from` and `to` are read as a range inside the answer field. Recorded 400 ms after the selection settles and only when it changed.
+- `pointer` events carry only `duration` in milliseconds for one burst of mouse movement. No coordinates.
+- `press` events are mouse clicks inside the test with `moved`: whether the mouse moved in the 1.5 s before the click. Touch taps are not recorded.
+- `start` and `resume` carry `automation: true` when the browser reports that a program controls it (`navigator.webdriver`).
+- `scroll` events are no longer recorded. Old journals may still contain them.
+- Flags for the teacher (see [agents.md](agents.md), measure 4): `still` (a click with no mouse movement before it), `automation`, and `quick` (a first answer on three questions of 80+ characters faster than 50 characters per second of reading). These are observations, not verdicts, and the thresholds are provisional until checked on real replays.
+
 ## Event contract
 
 Store ordered semantic changes instead of video. Envelope contains schema version, attempt ID, writer generation, batch ID, clock segment, server arrival timestamp and an ordered event list. Each event has an increasing sequence, elapsed milliseconds, stable question ID when relevant and a typed payload. Example fixture:

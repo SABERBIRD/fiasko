@@ -144,10 +144,27 @@ export function initialReplay(items) {
     visibility: null,
     focus: null,
     selection: null,
+    highlight: null,
     seq: 0,
     generation: 1,
     submitted: false,
   };
+}
+// "prompt:0-12;o:a:0-5;answer:3-9" -> [{ part, from, to }]
+export function selectionParts(text) {
+  if (typeof text !== "string") return null;
+  const parts = [];
+  for (const item of text.split(";")) {
+    const cut = item.lastIndexOf(":");
+    const [from, to] = item
+      .slice(cut + 1)
+      .split("-")
+      .map(Number);
+    const part = item.slice(0, cut);
+    if (part && Number.isInteger(from) && Number.isInteger(to) && to > from)
+      parts.push({ part, from, to });
+  }
+  return parts.length ? parts : null;
 }
 export function replayStep(previous, e, ids) {
   const s = { ...previous, seq: e.seq, generation: e.generation };
@@ -159,6 +176,7 @@ export function replayStep(previous, e, ids) {
       visibility: null,
       focus: null,
       selection: null,
+      highlight: null,
     };
   }
   if (e.kind === "gap") return missing();
@@ -173,6 +191,10 @@ export function replayStep(previous, e, ids) {
         Number.isInteger(e.from) && Number.isInteger(e.to)
           ? [e.from, e.to]
           : null,
+      highlight:
+        Number.isInteger(e.from) && Number.isInteger(e.to) && e.to > e.from
+          ? [{ part: "answer", from: e.from, to: e.to }]
+          : null,
       visibility: e.visibility ?? s.visibility,
       submitted: false,
     };
@@ -183,6 +205,7 @@ export function replayStep(previous, e, ids) {
     s.draft = { ...s.draft, [e.q]: value };
     s.q = e.q;
     s.selection = null;
+    s.highlight = null;
   }
   switch (e.kind) {
     case "open":
@@ -194,6 +217,7 @@ export function replayStep(previous, e, ids) {
       if (!q) return missing();
       s.q = q.id;
       s.selection = null;
+      s.highlight = null;
       s.submitted = false;
       break;
     case "edit": {
@@ -236,9 +260,19 @@ export function replayStep(previous, e, ids) {
     case "blur":
       s.focus = e.kind === "focus";
       break;
-    case "selection":
-      if (e.q === s.q) s.selection = [e.from, e.to];
+    case "selection": {
+      if (e.q !== s.q) break;
+      // Old journals: textarea range only. New: content parts.
+      const parts =
+        selectionParts(e.parts) ??
+        (Number.isInteger(e.from) && Number.isInteger(e.to)
+          ? [{ part: "answer", from: e.from, to: e.to }]
+          : null);
+      s.highlight = parts;
+      const answer = parts?.find((p) => p.part === "answer");
+      s.selection = answer ? [answer.from, answer.to] : null;
       break;
+    }
     case "submit":
     case "timeout":
     case "received":
@@ -313,6 +347,7 @@ export function replayMetrics(items, events) {
     visibility = null,
     pattern = 0,
     regular = [],
+    quick = 0,
     first;
   const flags = new Set();
   const incomplete = events.some((x) => x.kind === "gap");
@@ -365,7 +400,17 @@ export function replayMetrics(items, events) {
       pattern = 2;
     if (e.kind === "visibility" && e.state === "visible" && pattern === 2)
       pattern = 3;
+    // Signs that may point to automation. Observations for the teacher only.
+    if (e.kind === "press" && e.moved === false) flags.add("still");
+    if (["start", "resume"].includes(e.kind) && e.automation === true)
+      flags.add("automation");
     if (active && ["edit", "toggle"].includes(e.kind)) {
+      if (active.delay === null) {
+        const length = items.find((q) => q.id === active.id)?.prompt?.length;
+        // Faster than 50 characters per second on a prompt of 80+ characters.
+        if (length >= 80 && active.dwell < length * 20 && ++quick >= 3)
+          flags.add("quick");
+      }
       active.delay ??= active.dwell;
       if (e.kind === "edit") {
         active.edits++;

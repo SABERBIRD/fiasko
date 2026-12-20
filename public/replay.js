@@ -22,6 +22,8 @@ const replayLabels = {
   snapshot: "Знімок",
   gap: "Пропуск даних",
   scroll: "Прокручування",
+  pointer: "Рух мишею",
+  press: "Клік мишею",
 };
 const filterNames = {
   sequence: "Копія → приховано → повернення → вставка",
@@ -29,6 +31,9 @@ const filterNames = {
   bulk: "Велика вставка",
   regular: "Рівномірні інтервали",
   browser: "Спільний код браузера",
+  still: "Клік без руху миші",
+  automation: "Браузер під керуванням програми",
+  quick: "Відповіді швидші за читання",
 };
 const laneNames = [
   "↔ Переходи",
@@ -62,6 +67,23 @@ function eventText(e) {
     );
   if (e.kind === "visibility")
     return e.state === "hidden" ? "Сторінку приховано" : "Сторінка видима";
+  if (e.kind === "pointer" && Number.isFinite(e.duration))
+    return "Рухав мишею · " + (e.duration / 1000).toFixed(1) + " с";
+  if (e.kind === "press")
+    return e.moved === false ? "Клік без руху миші перед ним" : "Клік мишею";
+  if (e.kind === "selection") {
+    const parts = selectionParts(e.parts);
+    if (parts) {
+      const names = parts.map((p) =>
+        p.part === "prompt"
+          ? "текст питання"
+          : p.part === "answer"
+            ? "відповідь"
+            : "варіант",
+      );
+      return "Виділення · " + [...new Set(names)].join(", ");
+    }
+  }
   return Object.hasOwn(replayLabels, e.kind)
     ? replayLabels[e.kind]
     : "Інша подія";
@@ -141,7 +163,7 @@ function showFrame(node, items, state) {
             ? " · є фокус"
             : " · без фокусу"),
     ),
-    el("h2", q.prompt),
+    el("h2", ...marked(q.prompt, state.highlight, "prompt")),
     illustration(q),
   );
   if (q.type === "written") {
@@ -168,10 +190,21 @@ function showFrame(node, items, state) {
       node.append(
         el(
           "div",
-          (answer?.includes(o.id) ? "✓ " : "○ ") + o.text,
+          answer?.includes(o.id) ? "✓ " : "○ ",
+          ...marked(o.text, state.highlight, "o:" + o.id),
           illustration(o),
         ),
       );
+}
+// Text with the learner's selection inside it shown as <mark>.
+function marked(text, highlight, part) {
+  const p = highlight?.find((x) => x.part === part);
+  if (!p || p.to > text.length) return [text];
+  return [
+    text.slice(0, p.from),
+    el("mark", text.slice(p.from, p.to)),
+    text.slice(p.to),
+  ];
 }
 function comparisonTable(metric, peers) {
   if (!metric) return el("p", "Немає спостережень для питання.");

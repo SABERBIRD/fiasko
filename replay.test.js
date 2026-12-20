@@ -8,6 +8,7 @@ import {
   indexReplay,
   replayMetrics,
   median,
+  selectionParts,
 } from "./replay.js";
 const items = [
   { id: "w", type: "written", options: [] },
@@ -206,4 +207,54 @@ test("rapid completion, bulk insertion and regular intervals are descriptive fil
   assert.deepEqual(flags.sort(), ["bulk", "rapid", "regular"]);
   assert.equal(questions[0].pasted, 0);
   assert.equal(questions[0].interval, 200);
+});
+
+test("selection is mapped to content parts, old textarea ranges still work", () => {
+  assert.deepEqual(selectionParts("prompt:0-12;o:a:1-3;answer:4-4;bad"), [
+    { part: "prompt", from: 0, to: 12 },
+    { part: "o:a", from: 1, to: 3 },
+  ]);
+  assert.equal(selectionParts(""), null);
+  let s = initialReplay(items);
+  s = replayStep(s, { kind: "open", q: "s", seq: 1 }, ids);
+  s = replayStep(
+    s,
+    { kind: "selection", q: "s", seq: 2, parts: "prompt:2-5;o:b:0-1" },
+    ids,
+  );
+  assert.deepEqual(
+    s.highlight.map((p) => p.part),
+    ["prompt", "o:b"],
+  );
+  assert.equal(s.selection, null);
+  s = replayStep(s, { kind: "open", q: "w", seq: 3 }, ids);
+  assert.equal(s.highlight, null);
+  s = replayStep(s, { kind: "selection", q: "w", seq: 4, from: 0, to: 0 }, ids);
+  assert.deepEqual(s.selection, [0, 0]);
+});
+test("signs of automation are flags, never verdicts", () => {
+  const long = [{ ...items[1], prompt: "x".repeat(100) }];
+  const events = [
+    { kind: "start", q: "s", time: 0, automation: true },
+    { kind: "press", q: "s", time: 100, moved: false },
+    { kind: "toggle", q: "s", time: 500, option: "a", checked: true },
+  ];
+  assert.deepEqual(replayMetrics(long, events).flags.sort(), [
+    "automation",
+    "still",
+  ]);
+  const quick = [
+    { ...items[1], id: "a", prompt: "x".repeat(100) },
+    { ...items[1], id: "b", prompt: "x".repeat(100) },
+    { ...items[1], id: "c", prompt: "x".repeat(100) },
+  ];
+  const fast = ["a", "b", "c"].flatMap((q, i) => [
+    { kind: "jump", q, time: i * 3000 },
+    { kind: "toggle", q, time: i * 3000 + 500, option: "a", checked: true },
+  ]);
+  assert.deepEqual(replayMetrics(quick, fast).flags, ["quick"]);
+  const slow = fast.map((e) =>
+    e.kind === "toggle" ? { ...e, time: e.time + 2000 } : e,
+  );
+  assert.deepEqual(replayMetrics(quick, slow).flags, []);
 });

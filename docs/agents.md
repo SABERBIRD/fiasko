@@ -1,6 +1,6 @@
 # Protection against AI agents
 
-Status: direction agreed with the owner on 20 December 2026. Measures 1 to 3 are built in the working branch; 4 and 5 are not built yet.
+Status: direction agreed with the owner on 20 December 2026. Measures 1 to 4 are built in the working branch; 5 is not built yet.
 
 A student can hand the test link to an AI. The goal is that a plain AI reading of the link sees nothing useful, that agents which announce themselves are stopped, and that the teacher gets marks for anything that looks automated. Nothing here gives an automatic verdict: the project rule in `AGENTS.md` (no device fingerprinting, no automatic misconduct verdicts) still applies.
 
@@ -42,7 +42,7 @@ Recorded only as marks in the replay's event log and on the student's work page,
 
 - a click with no pointer movement before it,
 - typing with near-identical intervals between keys,
-- an answer given faster than the question could be read,
+- an answer given faster than the question could be read (first answer on three questions of 80+ characters faster than 50 characters per second),
 - the browser reporting that it is controlled by automation (`navigator.webdriver`).
 
 The wording always says what was seen, for example «клік без руху миші», and the page repeats that this is an observation, not proof. Thresholds are set from real replays before they are shown to teachers.

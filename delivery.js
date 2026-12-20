@@ -59,10 +59,16 @@ async function diagnostics(sql, a, b, now) {
         "from",
         "to",
         "length",
-        "y",
         "deadline",
+        "parts",
+        "duration",
+        "moved",
+        "automation",
       ]) {
-        if (["string", "boolean", "number"].includes(typeof e[key]))
+        if (
+          ["string", "boolean", "number"].includes(typeof e[key]) &&
+          !(key === "parts" && e[key].length > 500)
+        )
           event[key] = e[key];
       }
       if (

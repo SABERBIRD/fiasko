@@ -244,6 +244,7 @@ function question() {
     const input = field(answer(), "textarea");
     input.rows = 8;
     input.maxLength = 20000;
+    input.dataset.part = "answer";
     let hint,
       composing = false;
     input.oncompositionstart = () => {
@@ -280,11 +281,6 @@ function question() {
       });
       hint = null;
     };
-    input.onselect = () =>
-      record("selection", {
-        from: input.selectionStart,
-        to: input.selectionEnd,
-      });
     controls.append(label("Ваша відповідь", input));
   } else {
     for (const o of q.options) {
@@ -301,7 +297,9 @@ function question() {
           ),
           { kind: "toggle", option: o.id, checked: input.checked },
         );
-      controls.append(label(el("span", o.text, studentImage(o)), input));
+      const text = el("span", o.text, studentImage(o));
+      text.dataset.part = "o:" + o.id;
+      controls.append(label(text, input));
     }
   }
   const nav = row();
@@ -334,9 +332,11 @@ function question() {
       .forEach((x) => (x.disabled = true));
     clear.disabled = true;
   }
+  const prompt = el("h2", q.prompt);
+  prompt.dataset.part = "prompt";
   editor.replaceChildren(
     el("p", `Питання ${index + 1} з ${view.items.length}`),
-    el("h2", q.prompt),
+    prompt,
     studentImage(q),
     controls,
     clear,
@@ -395,7 +395,10 @@ function display(data, offline = false) {
     );
     locked = !!local.intent;
     editor.disabled = locked;
-    record(offline ? "resume" : "start");
+    record(
+      offline ? "resume" : "start",
+      navigator.webdriver ? { automation: true } : {},
+    );
     record("visibility", { state: document.visibilityState });
     checkpoint();
     question();
@@ -694,12 +697,73 @@ document.addEventListener("copy", (e) => {
         : getSelection()?.toString().length || 0,
   });
 });
-let scrollTime = 0;
-window.addEventListener("scroll", () => {
-  if (performance.now() - scrollTime > 1000) {
-    record("scroll", { y: scrollY });
-    scrollTime = performance.now();
+// Selection is recorded against content (question text, option, answer field)
+// as character ranges, never as screen geometry. See docs/replay.md.
+function textOffset(node, container, offset) {
+  const r = document.createRange();
+  r.setStart(node, 0);
+  r.setEnd(container, offset);
+  return r.toString().length;
+}
+function selectionParts() {
+  const active = document.activeElement;
+  if (active?.dataset?.part === "answer" && editor?.contains(active))
+    return active.selectionEnd > active.selectionStart
+      ? "answer:" + active.selectionStart + "-" + active.selectionEnd
+      : "";
+  const sel = getSelection();
+  if (!editor || !sel?.rangeCount || sel.isCollapsed) return "";
+  const range = sel.getRangeAt(0),
+    parts = [];
+  for (const node of editor.querySelectorAll("[data-part]")) {
+    if (node.tagName === "TEXTAREA" || !range.intersectsNode(node)) continue;
+    const whole = document.createRange();
+    whole.selectNodeContents(node);
+    const length = node.textContent.length;
+    const from =
+      range.compareBoundaryPoints(Range.START_TO_START, whole) > 0
+        ? textOffset(node, range.startContainer, range.startOffset)
+        : 0;
+    const to =
+      range.compareBoundaryPoints(Range.END_TO_END, whole) < 0
+        ? textOffset(node, range.endContainer, range.endOffset)
+        : length;
+    if (to > from) parts.push(node.dataset.part + ":" + from + "-" + to);
   }
+  return parts.join(";").slice(0, 500);
+}
+let selectionTimer,
+  lastSelection = "";
+document.addEventListener("selectionchange", () => {
+  clearTimeout(selectionTimer);
+  selectionTimer = setTimeout(() => {
+    const parts = selectionParts();
+    if (parts && parts !== lastSelection) record("selection", { parts });
+    lastSelection = parts;
+  }, 400);
+});
+// Mouse movement is kept only as "moved for N ms", without coordinates.
+let moveStart = 0,
+  moveLast = 0,
+  moveTimer;
+window.addEventListener(
+  "pointermove",
+  (e) => {
+    if (e.pointerType !== "mouse") return;
+    const t = performance.now();
+    if (!moveStart) moveStart = t;
+    moveLast = t;
+    clearTimeout(moveTimer);
+    moveTimer = setTimeout(() => {
+      record("pointer", { duration: Math.round(moveLast - moveStart) });
+      moveStart = 0;
+    }, 700);
+  },
+  { passive: true },
+);
+window.addEventListener("pointerdown", (e) => {
+  if (e.pointerType === "mouse" && editor?.contains(e.target))
+    record("press", { moved: performance.now() - moveLast < 1500 });
 });
 window.addEventListener("pageshow", (e) => {
   if (e.persisted) location.reload();

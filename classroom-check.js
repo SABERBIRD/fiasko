@@ -700,6 +700,29 @@ export async function classroomChecks(
               });
             }
             if (i) {
+              // Selection is recorded against the question text, not the screen.
+              await page.evaluate(() => {
+                const h = document.querySelector("[data-part=prompt]");
+                const r = document.createRange();
+                r.setStart(h.firstChild, 1);
+                r.setEnd(h.firstChild, 4);
+                getSelection().removeAllRanges();
+                getSelection().addRange(r);
+              });
+              await page.waitForTimeout(700);
+              let recorded = false;
+              for (let n = 0; n < 30 && !recorded; n++) {
+                await page.evaluate(() => dispatchEvent(new Event("focus")));
+                const rows = (
+                  await db.prepare("SELECT data FROM journal").all()
+                ).results;
+                recorded = rows.some((r) =>
+                  r.data.includes('"parts":"prompt:1-4"'),
+                );
+                if (!recorded) await page.waitForTimeout(500);
+              }
+              assert.ok(recorded, "selection mapped to the question text");
+              await page.evaluate(() => getSelection().removeAllRanges());
               await page.evaluate(async () =>
                 navigator.serviceWorker.ready.then(() => true),
               );
