@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes, createHash } from "node:crypto";
 import { start } from "./dev.js";
+import { sealedLesson } from "./fixture.js";
 
 // Waits for the next JSON message that matches.
 function next(ws, match, timeout = 15000, label = "message") {
@@ -53,47 +54,14 @@ test("one WebSocket per class: same answers as HTTP, presence and pushes", async
     assert.ok(res.ok, path + " " + data.error);
     return data;
   };
-  const { id: q } = await write("questions", {
-    type: "written",
-    prompt: "Поясніть вибір",
-    folder: ["Навчання"],
-    tags: [],
-    options: [],
-    correct: [],
-  });
-  const { id: testId } = await write("tests", {
-    name: "Вправа",
-    pools: [
-      {
-        name: "Текст",
-        type: "written",
-        include: [q],
-        exclude: [],
-        required: [],
-        draw: 1,
-        folder: [],
-        tags: [],
-      },
-    ],
-  });
-  const { id: classId } = await write("classes", {
-    name: "8-А",
-    students: [{ name: "Анна Приклад", label: "Анна П." }],
-  });
-  const { id, link } = await write("runs", {
-    classId,
-    testId,
-    minutes: 10,
-    limit: 1,
-  });
+  const { id, link, seat, key } = await sealedLesson(origin, cookie, password);
   const join = (b) =>
     fetch(origin + "/api/join", {
       method: "POST",
       headers: { origin },
       body: JSON.stringify({ link, ...b }),
     }).then((r) => r.json());
-  const { roster } = await join({});
-  const { token } = await join({ seat: roster[0].seat });
+  const { token } = await join({ seat, key });
 
   const upgrade = async (path, headers) => {
     const res = await mf.dispatchFetch(origin + path, {

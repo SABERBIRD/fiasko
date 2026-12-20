@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
+import "./build.js";
 
 // The student page must run on iOS 15.0 (Safari 15.0). These APIs and syntax
 // arrived later and break the page there, so they may appear only inside the
@@ -17,14 +18,13 @@ const unsupported = [
   [/\(\?<[=!]/, "regex lookbehind (Safari 16.4)"],
 ];
 
+// The built student page: crypto, shared logic and the page itself.
 function studentBundle() {
-  return (
-    readFileSync("public/app.js", "utf8").split("async function api(")[0] +
-    readFileSync("attempt.js", "utf8") +
-    readFileSync("public/student.js", "utf8")
-  );
+  const s = readFileSync("dist/worker.mjs", "utf8");
+  return JSON.parse(s.slice("const assets=".length, s.indexOf(";\n")))[
+    "/student.js"
+  ][1];
 }
-
 function withoutGuards(source) {
   return source
     .replace(/function uuid\(\) \{[\s\S]*?\n\}\n/, "")

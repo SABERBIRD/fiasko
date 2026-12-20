@@ -26,6 +26,7 @@ export async function start(password, persist = false) {
     media: "0006_media",
     agent_marks: "0007_agents",
     vaults: "0008_vault",
+    docs: "0009_sealed",
   })) {
     if (
       await db
@@ -35,7 +36,7 @@ export async function start(password, persist = false) {
     )
       continue;
     const statements = readFileSync("migrations/" + file + ".sql", "utf8")
-      .split(/;(?=\s*(?:--|CREATE|INSERT|ALTER|$))/)
+      .split(/;(?=\s*(?:--|CREATE|INSERT|ALTER|DROP|$))/)
       .filter((x) => x.trim());
     await db.batch(statements.map((s) => db.prepare(s)));
   }

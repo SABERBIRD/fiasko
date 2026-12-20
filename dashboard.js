@@ -85,9 +85,8 @@ async function profileHistory(sql, db, owner, method, body, now) {
   const rows = (
     await sql(
       `SELECT o.attempt,o.generation,o.admitted,o.history,o.shared,a.run,a.seat,
- coalesce((SELECT max(arrival) FROM deliveries d WHERE d.attempt=a.id AND d.generation=o.generation),o.admitted) AS lastAnswer,
- json_extract(s.value,'$.name') AS name,json_extract(s.value,'$.id') AS learner,json_extract(r.data,'$.className') AS className
- FROM observations o JOIN attempts a ON a.id=o.attempt JOIN runs r ON r.id=a.run JOIN json_each(r.data,'$.roster') s ON json_extract(s.value,'$.seat')=a.seat
+ coalesce((SELECT max(arrival) FROM deliveries d WHERE d.attempt=a.id AND d.generation=o.generation),o.admitted) AS lastAnswer
+ FROM observations o JOIN attempts a ON a.id=o.attempt JOIN runs r ON r.id=a.run
  WHERE r.owner=? AND o.history IS NOT NULL AND o.admitted>? ORDER BY o.admitted`,
       owner,
       cutoff,
@@ -101,10 +100,17 @@ async function profileHistory(sql, db, owner, method, body, now) {
     })),
   });
 }
-async function changes(sql, owner, id, after, now) {
+// Live class feed. Attempts that changed since the cursor, plus sealed replay
+// batches that arrived since the journal cursor; the teacher's browser opens
+// them, scores and counts copy and paste.
+async function changes(sql, owner, id, after, now, journalAfter = 0) {
   requireValue(Number.isSafeInteger(after) && after >= 0, "Невірний курсор.");
+  requireValue(
+    Number.isSafeInteger(journalAfter) && journalAfter >= 0,
+    "Невірний курсор.",
+  );
   const row = await sql(
-    "SELECT id,revision,started,closed,extra,expires,link,json_remove(data,'$.questions','$.test.pools') AS data FROM runs WHERE owner=? AND id=?",
+    "SELECT * FROM runs WHERE owner=? AND id=?",
     owner,
     id,
   ).first();
@@ -127,8 +133,8 @@ async function changes(sql, owner, id, after, now) {
     await sql(
       `SELECT a.*,c.cursor,c.receipt_id,
  EXISTS(SELECT 1 FROM conflicts k WHERE k.attempt=a.id AND k.decision IS NULL) AS conflict,
- (SELECT json_group_array(json_object('alias',substr(o.alias,1,8),'time',o.admitted,'generation',o.generation)) FROM observations o WHERE o.attempt=a.id AND o.admitted>?) AS observations,
- (SELECT json_group_array(json_object('gap',json_extract(j.data,'$.gap'),'stats',json_extract(j.data,'$.stats'))) FROM journal j WHERE j.attempt=a.id ORDER BY j.arrival) AS metrics
+ EXISTS(SELECT 1 FROM journal j WHERE j.attempt=a.id AND json_extract(j.data,'$.gap')=1) AS historyGap,
+ (SELECT json_group_array(json_object('alias',substr(o.alias,1,8),'time',o.admitted,'generation',o.generation)) FROM observations o WHERE o.attempt=a.id AND o.admitted>?) AS observations
  FROM activity c JOIN attempts a ON a.id=c.attempt WHERE c.run=? AND c.cursor>? ORDER BY c.cursor`,
       profileCutoff(now),
       id,
@@ -137,86 +143,42 @@ async function changes(sql, owner, id, after, now) {
   ).results;
   const attempts = entries.map((entry) => {
     const a = unpackAttempt(entry);
-    const metrics = JSON.parse(entry.metrics);
-    const stats = metrics
-      .flatMap((m) => (m.stats ? [m.stats] : []))
-      .sort((x, y) => x.arrival - y.arrival);
-    const intervals = [];
-    let hidden;
-    for (const transition of stats.flatMap((x) => x.transitions ?? [])) {
-      if (transition.state === "hidden") hidden = transition;
-      else if (hidden) {
-        if (hidden.segment === transition.segment && transition.ms >= hidden.ms)
-          intervals.push(transition.ms - hidden.ms);
-        hidden = null;
-      }
-    }
-    const result = score(a.assignment, a.draft, a.marks);
-    return {
-      id: a.id,
-      seat: a.seat,
-      current: a.current,
-      ordinal: a.ordinal,
-      disposition: a.disposition,
-      position: a.position,
-      assigned: a.assignment.length,
-      answered: a.assignment.length - result.counts.blank,
-      received: a.received,
-      receiptId: a.receipt_id,
-      submitted: a.submitted,
-      extra: a.extra,
-      pending: !!a.pending,
-      state: phase(r, a, now),
-      deadline: deadline(r, a),
-      conflict: !!a.conflict,
-      historyGap: metrics.some((m) => m.gap),
-      visibility: stats.filter((s) => s.visibility).at(-1)?.visibility,
-      pastes: stats.reduce((sum, x) => sum + x.pastes, 0),
-      intervals,
-      hidden: stats.reduce((sum, x) => sum + x.hidden, 0),
-      observations: JSON.parse(a.observations).map((o) => ({
+    return attemptView(r, a, now, {
+      cursor: undefined,
+      receiptId: entry.receipt_id,
+      conflict: !!entry.conflict,
+      historyGap: !!entry.historyGap,
+      observations: JSON.parse(entry.observations).map((o) => ({
         ...o,
         alias: aliasName(o.alias),
       })),
-      generation: a.generation,
-      score: result,
-      scale: a.scale,
-      grade: a.grade,
-      ...(a.submitted
-        ? assessment(result, a.scale)
-        : { percent: null, suggestion: null }),
-    };
+    });
   });
-  const latest = await sql(
-    "SELECT coalesce(max(extra),0) AS extra FROM attempts WHERE run=? AND current=1 AND submitted IS NULL",
-    id,
-  ).first();
-  const expires = Math.min(r.expires, deadline(r, latest) ?? r.expires);
+  const journal = (
+    await sql(
+      `SELECT j.rowid AS ordinal,j.attempt,j.generation,j.arrival,j.data FROM journal j JOIN attempts a ON a.id=j.attempt WHERE a.run=? AND j.rowid>? ORDER BY j.rowid LIMIT 500`,
+      id,
+      journalAfter,
+    ).all()
+  ).results.map(({ data, ...meta }) => ({ ...meta, ...JSON.parse(data) }));
   const agents = (
     await sql(
       "SELECT seat,at FROM agent_marks WHERE run=? ORDER BY at DESC LIMIT 20",
       id,
     ).all()
   ).results;
+  const all = (
+    await sql(
+      "SELECT extra,current,submitted FROM attempts WHERE run=?",
+      id,
+    ).all()
+  ).results;
   return reply({
-    id,
+    ...runMeta(r, now, all),
     agents,
     cursor: entries.at(-1)?.cursor ?? after,
-    revision: r.revision,
-    now,
-    started: r.started,
-    closed: r.closed,
-    deadline: deadline(r, latest),
-    expires,
-    open: !!r.link && now < expires,
+    journalCursor: journal.at(-1)?.ordinal ?? journalAfter,
     attempts,
-    ...(after
-      ? {}
-      : {
-          roster: r.data.roster,
-          name: r.data.test.name,
-          className: r.data.className,
-          limit: r.data.limit,
-        }),
+    journal,
   });
 }

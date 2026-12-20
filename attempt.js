@@ -17,7 +17,11 @@ export function score(items, draft, marks = {}) {
   for (const q of items) {
     const answer = draft[q.id];
     possible += q.weight;
-    if (!answer?.length || (typeof answer === "string" && !answer.trim()))
+    if (
+      answer == null ||
+      (q.type !== "point" && !answer.length) ||
+      (typeof answer === "string" && !answer.trim())
+    )
       counts.blank++;
     else if (q.type === "written") {
       if (marks[q.id] == null) {
@@ -25,6 +29,11 @@ export function score(items, draft, marks = {}) {
         continue;
       }
       earned += marks[q.id];
+    } else if (q.type === "point") {
+      if (inZone(answer, q.zone)) {
+        counts.correct++;
+        earned += q.weight;
+      } else counts.incorrect++;
     } else if (
       answer.length === q.correct.length &&
       q.correct.every((id) => answer.includes(id))
@@ -35,6 +44,15 @@ export function score(items, draft, marks = {}) {
     assessed += q.weight;
   }
   return { counts, earned, possible, assessed };
+}
+// A point answer {x, y} and a zone {x, y, r} in fractions of the picture
+// (r of its width), so the result does not depend on screen size.
+export function inZone(p, zone, aspect = 1) {
+  if (!p || !zone || !Number.isFinite(p.x) || !Number.isFinite(p.y))
+    return false;
+  const dx = p.x - zone.x,
+    dy = (p.y - zone.y) * (zone.aspect ?? aspect);
+  return dx * dx + dy * dy <= zone.r * zone.r;
 }
 export function replacement(before, after) {
   let at = 0,

@@ -47,83 +47,6 @@ function clean(s, max = 150) {
   requireValue(typeof s === "string" && s.trim() && s.length <= max);
   return s.trim().normalize();
 }
-function unique(items) {
-  requireValue(
-    new Set(items.map((x) => x.toLowerCase())).size === items.length,
-    "Повторювані значення. Уточніть підписи або варіанти.",
-  );
-}
-function weight(n) {
-  requireValue(Number.isFinite(n) && n > 0, "Вага має бути додатною.");
-  return n;
-}
-function validate(kind, b, previous) {
-  if (kind === "classes") {
-    requireValue(Array.isArray(b.students) && b.students.length <= 500);
-    const students = b.students.map((s) => {
-      requireValue(
-        s && (!s.id || previous?.students.some((old) => old.id === s.id)),
-      );
-      return {
-        id: s.id || crypto.randomUUID(),
-        name: clean(s.name),
-        label: clean(s.label),
-        archived: s.archived === true,
-      };
-    });
-    unique(students.map((s) => s.id));
-    unique(students.filter((s) => !s.archived).map((s) => s.label));
-    requireValue(
-      !previous ||
-        previous.students.every((old) => students.some((s) => s.id === old.id)),
-      "Перенесіть учня до архіву.",
-    );
-    return { name: clean(b.name), students };
-  }
-  const { type, correct } = b;
-  requireValue(
-    ["single", "multiple", "written"].includes(type) &&
-      Array.isArray(b.options) &&
-      Array.isArray(correct) &&
-      Array.isArray(b.tags) &&
-      Array.isArray(b.folder) &&
-      b.folder.length,
-  );
-  const options = b.options.map((o) => ({
-    id: clean(o?.id),
-    text: clean(o?.text, 2000),
-    ...mediaFields(o),
-  }));
-  requireValue(
-    mediaRefs([{ media: b.media, options }]).length <= 8,
-    "До 8 різних зображень на питання.",
-  );
-  unique(options.map((o) => o.id));
-  unique(options.map((o) => o.text));
-  requireValue(correct.every((id) => options.some((o) => o.id === id)));
-  unique(correct);
-  requireValue(
-    type === "written"
-      ? !options.length && !correct.length
-      : options.length >= 2 &&
-          (type === "single" ? correct.length === 1 : correct.length >= 2),
-    "Перевірте варіанти та кількість правильних відповідей.",
-  );
-  const tags = b.tags.map((t) => clean(t));
-  unique(tags);
-  const question = {
-    type,
-    options,
-    correct,
-    tags,
-    folder: b.folder.map((t) => clean(t)),
-    prompt: clean(b.prompt, 10000),
-    weight: weight(b.weight ?? 1),
-    ...mediaFields(b),
-  };
-  requireValue(JSON.stringify(question).length <= 250000, "Завелике питання.");
-  return question;
-}
 async function digest(value) {
   const bytes = await crypto.subtle.digest(
     "SHA-256",
@@ -177,6 +100,90 @@ async function vault(sql, owner, method, body, now) {
   requireValue(result.meta.changes, "Ключі вже створено.", 409);
   return reply({}, 201);
 }
+// Sealed documents: questions, classes, tests and settings. The server keeps
+// revisions for conflicts and nothing else. Several writes in one request are
+// all applied or none (the guard row fails the batch on a stale revision).
+const docKinds = ["questions", "classes", "tests", "settings"];
+async function docs(sql, db, owner, method, body, now) {
+  if (method === "GET")
+    return reply(
+      (
+        await sql(
+          "SELECT kind,id,data,revision,created,updated FROM docs WHERE owner=? AND archived=0 ORDER BY created,rowid",
+          owner,
+        ).all()
+      ).results.map((d) => ({ ...d, data: JSON.parse(d.data) })),
+    );
+  requireValue(method === "POST", "Дія недоступна.", 405);
+  const { writes } = await body();
+  requireValue(
+    Array.isArray(writes) && writes.length && writes.length <= 500,
+    "Від 1 до 500 змін за раз.",
+  );
+  const seen = new Set();
+  const commands = [];
+  for (const w of writes) {
+    requireValue(
+      w &&
+        docKinds.includes(w.kind) &&
+        typeof w.id === "string" &&
+        idPattern.test(w.id) &&
+        Number.isInteger(w.revision) &&
+        w.revision >= 0,
+    );
+    const key = w.kind + "/" + w.id;
+    requireValue(!seen.has(key));
+    seen.add(key);
+    if (w.archived === true) {
+      requireValue(w.revision > 0);
+      commands.push(
+        sql(
+          "UPDATE docs SET archived=1,updated=?,revision=revision+1 WHERE owner=? AND kind=? AND id=? AND revision=? AND archived=0",
+          now,
+          owner,
+          w.kind,
+          w.id,
+          w.revision,
+        ),
+      );
+    } else {
+      const data = JSON.stringify(sealed(w.data, 400000));
+      commands.push(
+        w.revision === 0
+          ? sql(
+              "INSERT OR IGNORE INTO docs(owner,kind,id,data,created,updated) VALUES(?,?,?,?,?,?)",
+              owner,
+              w.kind,
+              w.id,
+              data,
+              now,
+              now,
+            )
+          : sql(
+              "UPDATE docs SET data=?,updated=?,revision=revision+1 WHERE owner=? AND kind=? AND id=? AND revision=? AND archived=0",
+              data,
+              now,
+              owner,
+              w.kind,
+              w.id,
+              w.revision,
+            ),
+      );
+    }
+    commands.push(
+      sql("INSERT INTO doc_guard(ok) SELECT CASE WHEN changes()=1 THEN 1 END"),
+    );
+  }
+  commands.push(sql("DELETE FROM doc_guard"));
+  try {
+    await db.batch(commands);
+  } catch {
+    throw reply({ error: "Дані змінилися. Оновіть сторінку." }, 409);
+  }
+  return reply({
+    revisions: writes.map((w) => (w.archived ? null : w.revision + 1)),
+  });
+}
 async function api(req, env, url) {
   const sql = (query, ...args) => env.DB.prepare(query).bind(...args);
   const now = Date.now();
@@ -209,9 +216,7 @@ async function api(req, env, url) {
     const raw = await req.text();
     requireValue(
       raw.length <=
-        (role === "teacher" &&
-        kind === "questions" &&
-        ["POST", "PUT"].includes(method)
+        (role === "teacher" && ["docs", "runs"].includes(kind)
           ? 8388608
           : 250000),
       "Завеликий запит.",
@@ -289,24 +294,36 @@ async function api(req, env, url) {
   ).first();
   requireValue(session, "Увійдіть до кабінету.", 401);
   const owner = session.owner;
-  if (kind === "media" && method === "GET")
-    return imageResponse(sql, owner, id);
+  if (kind === "session" && !id) {
+    if (method === "GET") return reply({});
+    if (method === "DELETE") {
+      await sql("DELETE FROM sessions WHERE digest=?", key).run();
+      return reply({}, 200, cookie("", 0));
+    }
+  }
+  if (kind === "vault" && !id) return vault(sql, owner, method, body, now);
+  if (kind === "docs" && !id)
+    return docs(sql, env.DB, owner, method, body, now);
+  if (kind === "media" && id) {
+    if (method === "PUT") return storeMedia(sql, owner, id, req, now);
+    if (method === "GET") return mediaResponse(sql, owner, id);
+  }
   if (kind === "profiles" && !id)
     return profileHistory(sql, env.DB, owner, method, body, now);
+  if (kind === "privacy" && !id)
+    return privacy(sql, env.DB, owner, method, body, now);
   if (extra[0] === "replay")
     return replayRoute(sql, owner, id, url.searchParams, now);
-  if (extra.length)
+  if (extra[0] === "changes")
     return changes(
       sql,
       owner,
       id,
       Number(url.searchParams.get("after") ?? 0),
       now,
+      Number(url.searchParams.get("journal") ?? 0),
     );
-  if (kind === "vault" && !id) return vault(sql, owner, method, body, now);
-  if (kind === "privacy" && !id)
-    return privacy(sql, env.DB, owner, method, body, now);
-  if (kind === "runs" && id && method !== "GET") {
+  if (kind === "runs") {
     const res = await classroom({
       sql,
       owner,
@@ -317,214 +334,10 @@ async function api(req, env, url) {
       db: env.DB,
       attemptId: url.searchParams.get("attempt"),
     });
-    await pokeRoom(env, id, { students: true });
+    if (id && method !== "GET") await pokeRoom(env, id, { students: true });
     return res;
   }
-  if (kind === "runs")
-    return classroom({
-      sql,
-      owner,
-      method,
-      id,
-      now,
-      body,
-      db: env.DB,
-      attemptId: url.searchParams.get("attempt"),
-    });
-  if (kind === "session" && !id) {
-    if (method === "GET") return reply({});
-    if (method === "DELETE") {
-      await sql("DELETE FROM sessions WHERE digest=?", key).run();
-      return reply({}, 200, cookie("", 0));
-    }
-  }
-  requireValue(
-    ["questions", "classes", "tests", "snapshots"].includes(kind),
-    "Не знайдено.",
-    404,
-  );
-  const table = ["tests", "snapshots"].includes(kind) ? "authoring" : "records";
-  const scope = "owner=? AND kind=? AND archived=0";
-  const unpack = ({ data, ...meta }) => ({ ...JSON.parse(data), ...meta });
-  const select =
-    "SELECT id,data,created,updated,revision FROM " + table + " WHERE " + scope;
-
-  async function bank() {
-    return (
-      await sql(
-        "SELECT id,data,created,updated,revision FROM records WHERE owner=? AND kind='questions' AND archived=0 ORDER BY created,rowid",
-        owner,
-      ).all()
-    ).results.map(unpack);
-  }
-  if (kind === "questions" && method === "POST" && id === "preview")
-    return reply(await previewImport(await body()));
-  if (kind === "questions" && method === "POST" && id === "import") {
-    const b = await body();
-    requireValue(
-      [1, 2].includes(b.version) &&
-        Array.isArray(b.questions) &&
-        b.questions.length,
-    );
-    const rows = b.questions.map((q) => {
-      requireValue(q);
-      return { id: crypto.randomUUID(), data: validate(kind, q) };
-    });
-    const questions = rows.map((r) => r.data);
-    requireValue(b.version === 2 || !mediaRefs(questions).length);
-    const records = JSON.stringify(rows);
-    requireValue(
-      new TextEncoder().encode(records).length <= 1800000,
-      "Імпортуйте питання меншими групами.",
-    );
-    const writes = await mediaWrites(sql, owner, questions, b.assets, true);
-    await env.DB.batch([
-      ...writes,
-      sql(
-        "INSERT INTO records(owner,kind,id,data,created,updated) SELECT ?,?,json_extract(value,'$.id'),json_extract(value,'$.data'),?,? FROM json_each(?)",
-        owner,
-        kind,
-        now,
-        now,
-        records,
-      ),
-    ]);
-    return reply({ count: rows.length }, 201);
-  }
-  if (kind === "snapshots") {
-    if (!id && method === "GET")
-      return reply(
-        (
-          await sql(
-            "SELECT id,created,json_extract(data,'$.test.name') AS name FROM authoring WHERE owner=? AND kind='snapshots' ORDER BY created DESC",
-            owner,
-          ).all()
-        ).results,
-      );
-    if (!id && method === "POST") {
-      const b = await body();
-      requireValue(typeof b.testId === "string");
-      const row = await sql(
-        select + " AND id=?",
-        owner,
-        "tests",
-        b.testId,
-      ).first();
-      requireValue(row, "Тест недоступний.", 404);
-      requireValue(row.revision === b.revision, "Оновіть тест.", 409);
-      const data = JSON.stringify(freezeTest(unpack(row), await bank()));
-      requireValue(
-        new TextEncoder().encode(data).length < 1900000,
-        "Зменште розмір пулів.",
-      );
-      const newId = crypto.randomUUID();
-      await sql(
-        "INSERT INTO authoring(owner,kind,id,data,created,updated) VALUES(?,?,?,?,?,?)",
-        owner,
-        kind,
-        newId,
-        data,
-        now,
-        now,
-      ).run();
-      return reply({ id: newId }, 201);
-    }
-    requireValue(method === "GET", "Знімок незмінний.", 405);
-  }
-  async function persist(statement, b, data) {
-    if (kind !== "questions" || !data) return statement.run();
-    const writes = await mediaWrites(sql, owner, [data], b.assets);
-    return (await env.DB.batch([...writes, statement])).at(-1);
-  }
-  async function checked(b, previous) {
-    return kind === "tests"
-      ? template(b, await bank())
-      : validate(kind, b, previous);
-  }
-  if (!id && method === "GET")
-    return reply(
-      (
-        await sql(select + " ORDER BY created DESC", owner, kind).all()
-      ).results.map(unpack),
-    );
-  if (!id && method === "POST") {
-    const b = await body(),
-      data = await checked(b);
-    const newId = crypto.randomUUID();
-    await persist(
-      sql(
-        "INSERT INTO " +
-          table +
-          "(owner,kind,id,data,created,updated) VALUES(?,?,?,?,?,?)",
-        owner,
-        kind,
-        newId,
-        JSON.stringify(data),
-        now,
-        now,
-      ),
-      b,
-      data,
-    );
-    return reply({ id: newId }, 201);
-  }
-  const conflict = "Дані змінилися. Оновіть сторінку.";
-  if (kind === "questions" && id === "weights" && method === "PATCH") {
-    const b = await body();
-    requireValue(
-      Array.isArray(b.ids) &&
-        b.ids.length &&
-        b.ids.every((x) => typeof x === "string"),
-    );
-    unique(b.ids);
-    const ids = JSON.stringify(b.ids);
-    const matches = scope + " AND id IN (SELECT value FROM json_each(?))";
-    const res = await sql(
-      `UPDATE records SET data=json_set(data,'$.weight',?),revision=revision+1,updated=? WHERE ${matches} AND (SELECT count(*) FROM records WHERE ${matches})=?`,
-      weight(b.weight),
-      now,
-      owner,
-      kind,
-      ids,
-      owner,
-      kind,
-      ids,
-      b.ids.length,
-    ).run();
-    requireValue(res.meta.changes === b.ids.length, conflict, 409);
-    return reply({ count: b.ids.length });
-  }
-  requireValue(id, "Не знайдено.", 404);
-  const row = await sql(select + " AND id=?", owner, kind, id).first();
-  requireValue(row, "Не знайдено.", 404);
-  if (method === "GET") return reply(unpack(row));
-  requireValue(["PUT", "DELETE"].includes(method), "Дія недоступна.", 405);
-  const b = await body();
-  requireValue(b.revision === row.revision, conflict, 409);
-  const archive = method === "DELETE";
-  const data = archive
-    ? row.data
-    : JSON.stringify(await checked(b, unpack(row)));
-  const result = await persist(
-    sql(
-      "UPDATE " +
-        table +
-        " SET data=?,archived=?,updated=?,revision=revision+1 WHERE " +
-        scope +
-        " AND id=? AND revision=?",
-      data,
-      +archive,
-      now,
-      owner,
-      kind,
-      id,
-      row.revision,
-    ),
-    b,
-    archive ? null : JSON.parse(data),
-  );
-  requireValue(result.meta.changes, conflict, 409);
-  return reply({});
+  throw reply({ error: "Не знайдено." }, 404);
 }
 // WebSocket entry points (room.js). Without the ROOMS binding the pages keep
 // using plain HTTP, which stays fully supported.

@@ -44,13 +44,7 @@ async function privacy(sql, db, owner, method, body, now) {
       "SELECT days FROM privacy WHERE owner=?",
       owner,
     ).first();
-    const students = (
-      await sql(
-        `SELECT c.id AS classId,json_extract(c.data,'$.name') AS className,json_extract(s.value,'$.id') AS id,json_extract(s.value,'$.name') AS name FROM records c,json_each(c.data,'$.students') s WHERE c.owner=? AND c.kind='classes'`,
-        owner,
-      ).all()
-    ).results;
-    return reply({ days: row?.days ?? 30, students });
+    return reply({ days: row?.days ?? 30 });
   }
   const b = await body();
   if (method === "PUT") {
@@ -66,51 +60,44 @@ async function privacy(sql, db, owner, method, body, now) {
     await expireHistory(db, now, owner);
     return reply({});
   }
+  // Deleting a learner: the server cannot read names, so the teacher's browser
+  // lists the seats that belonged to that learner in finished runs.
   requireValue(
     method === "DELETE" &&
-      typeof b.id === "string" &&
-      typeof b.classId === "string",
+      Array.isArray(b.seats) &&
+      b.seats.length <= 1000 &&
+      b.seats.every(
+        (x) => x && typeof x.run === "string" && typeof x.seat === "string",
+      ),
   );
-  // Resolve membership inside the transaction, before removing roster references.
-  const membership = `SELECT r.id AS run,json_extract(s.value,'$.seat') AS seat FROM runs r,json_each(r.data,'$.roster') s
- WHERE r.owner=? AND json_extract(r.data,'$.classId')=? AND json_extract(s.value,'$.id')=?`;
-  const args = [owner, b.classId, b.id];
-  const scope =
-    membership +
-    " AND NOT EXISTS(SELECT 1 FROM runs open WHERE open.owner=r.owner AND open.closed IS NULL AND json_extract(open.data,'$.classId')=json_extract(r.data,'$.classId') AND EXISTS(SELECT 1 FROM json_each(open.data,'$.roster') member WHERE json_extract(member.value,'$.id')=json_extract(s.value,'$.id')))";
-  const targets = `SELECT a.id FROM attempts a JOIN (${scope}) x ON x.run=a.run AND x.seat=a.seat`;
+  if (!b.seats.length) return reply({});
+  const list = JSON.stringify(b.seats);
+  const scope = `SELECT a.id FROM attempts a JOIN runs r ON r.id=a.run JOIN json_each(?) t ON json_extract(t.value,'$.run')=a.run AND json_extract(t.value,'$.seat')=a.seat WHERE r.owner=?`;
   const active = await sql(
-    `SELECT id FROM runs WHERE closed IS NULL AND id IN (SELECT run FROM (${membership}))`,
-    ...args,
+    `SELECT r.id FROM runs r JOIN json_each(?) t ON json_extract(t.value,'$.run')=r.id WHERE r.owner=? AND r.closed IS NULL`,
+    list,
+    owner,
   ).first();
   requireValue(!active, "Спочатку завершіть проведення за участю учня.", 409);
-  const commands = ["journal", "former_writers", "conflicts", "deliveries"].map(
-    (t) => sql(`DELETE FROM ${t} WHERE attempt IN (${targets})`, ...args),
+  const commands = [
+    "journal",
+    "former_writers",
+    "conflicts",
+    "deliveries",
+    "observations",
+  ].map((t) =>
+    sql(`DELETE FROM ${t} WHERE attempt IN (${scope})`, list, owner),
   );
   commands.push(
     sql(
-      `DELETE FROM run_actions WHERE EXISTS(SELECT 1 FROM (${scope}) x WHERE x.run=run_actions.run AND (x.seat=json_extract(details,'$.seat') OR x.seat=json_extract(details,'$.target')))`,
-      ...args,
-    ),
-  );
-  commands.push(sql(`DELETE FROM attempts WHERE id IN (${targets})`, ...args));
-  commands.push(
-    sql(
-      `UPDATE runs SET data=json_remove(data,'$.roster['||(SELECT key FROM json_each(runs.data,'$.roster') WHERE json_extract(value,'$.id')=?)||']'),revision=revision+1 WHERE id IN(SELECT run FROM (${scope}))`,
-      b.id,
-      ...args,
+      `DELETE FROM run_actions WHERE EXISTS(SELECT 1 FROM json_each(?) t WHERE json_extract(t.value,'$.run')=run_actions.run AND (json_extract(t.value,'$.seat')=json_extract(details,'$.seat') OR json_extract(t.value,'$.seat')=json_extract(details,'$.target'))) AND run IN (SELECT id FROM runs WHERE owner=?)`,
+      list,
+      owner,
     ),
   );
   commands.push(
-    sql(
-      `UPDATE records SET data=json_remove(data,'$.students['||(SELECT key FROM json_each(records.data,'$.students') WHERE json_extract(value,'$.id')=?)||']'),updated=?,revision=revision+1 WHERE owner=? AND kind='classes' AND id=? AND EXISTS(SELECT 1 FROM json_each(records.data,'$.students') WHERE json_extract(value,'$.id')=?) AND NOT EXISTS(SELECT 1 FROM (${membership}))`,
-      b.id,
-      now,
-      ...args,
-      ...args,
-    ),
+    sql(`DELETE FROM attempts WHERE id IN (${scope})`, list, owner),
   );
-  const results = await db.batch(commands);
-  requireValue(results.at(-1).meta.changes, "Учня не знайдено.", 404);
+  await db.batch(commands);
   return reply({});
 }

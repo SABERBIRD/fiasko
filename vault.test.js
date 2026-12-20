@@ -13,6 +13,8 @@ import {
   keyProof,
   keyFingerprint,
   sealBytes,
+  sealChunks,
+  openChunks,
   openBytes,
 } from "./vault.js";
 import { createHash } from "node:crypto";
@@ -108,4 +110,15 @@ test("the Worker stores the wrapped keys once and never sees the key", async (t)
   const raw = (await db.prepare("SELECT data FROM vaults").first()).data;
   assert.doesNotMatch(raw, new RegExp(teacherKey));
   await unlockVault(teacherKey, stored);
+});
+
+test("pictures in chunks open piece by piece, as they arrive", async () => {
+  const { key } = await newAesKey();
+  const bytes = Uint8Array.from({ length: 40000 }, (_, i) => i % 251);
+  const sealedBytes = await sealChunks(key, bytes);
+  const half = await openChunks(key, sealedBytes.subarray(0, 20000));
+  assert.equal(half.plain.length, 16384);
+  assert.deepEqual(half.plain, bytes.subarray(0, 16384));
+  const rest = await openChunks(key, sealedBytes.subarray(half.used));
+  assert.deepEqual(new Uint8Array([...half.plain, ...rest.plain]), bytes);
 });

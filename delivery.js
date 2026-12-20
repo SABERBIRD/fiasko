@@ -9,6 +9,8 @@ async function quarantine(sql, id, draft, reason, now) {
     await digest(reason + data),
   ).run();
 }
+// Replay history arrives sealed to the teacher's public key. The server keeps
+// the order (first and last sequence numbers) and notes gaps, nothing else.
 async function diagnostics(sql, a, b, now) {
   const batch = clean(b.batch);
   const prev = await sql(
@@ -23,97 +25,25 @@ async function diagnostics(sql, a, b, now) {
     a.id,
     a.generation,
   ).first();
-  let seq = last.seq ?? 0,
-    gap = false;
-  const events = [];
-  if (!Array.isArray(b.events)) gap = true;
-  else
-    for (const e of b.events) {
-      if (
-        !Number.isSafeInteger(e?.seq) ||
-        e.seq <= seq ||
-        typeof e.kind !== "string" ||
-        e.kind.length > 40
-      ) {
-        gap = true;
-        continue;
-      }
-      if (e.seq !== seq + 1 || ["gap", "offline", "resume"].includes(e.kind))
-        gap = true;
-      seq = e.seq;
-      // Allow only replay fields, never arbitrary request metadata.
-      const event = { seq, kind: e.kind };
-      for (const key of [
-        "segment",
-        "ms",
-        "elapsed",
-        "before",
-        "q",
-        "at",
-        "remove",
-        "insert",
-        "source",
-        "state",
-        "checked",
-        "option",
-        "from",
-        "to",
-        "length",
-        "deadline",
-        "parts",
-        "duration",
-        "moved",
-        "automation",
-      ]) {
-        if (
-          ["string", "boolean", "number"].includes(typeof e[key]) &&
-          !(key === "parts" && e[key].length > 500)
-        )
-          event[key] = e[key];
-      }
-      if (
-        e.kind === "snapshot" &&
-        typeof e.snapshot === "string" &&
-        e.snapshot.length <= 79000
-      )
-        event.snapshot = e.snapshot;
-      events.push(event);
-    }
+  const seq = last.seq ?? 0;
+  requireValue(
+    Number.isSafeInteger(b.first) &&
+      Number.isSafeInteger(b.last) &&
+      b.first >= 1 &&
+      b.last >= b.first &&
+      b.last - b.first < 1000,
+  );
+  const box = sealed(b.box, 120000);
+  const gap = b.gap === true || b.first !== seq + 1;
+  requireValue(b.first > seq || prev, "Повторні події.", 409);
   await sql(
     "INSERT OR IGNORE INTO journal(attempt,generation,batch,arrival,data,last_seq) VALUES(?,?,?,?,?,?)",
     a.id,
     a.generation,
     batch,
     now,
-    JSON.stringify({
-      version: 1,
-      gap,
-      events,
-      stats: {
-        arrival: now,
-        transitions: events
-          .filter(
-            (e) =>
-              e.kind === "visibility" &&
-              Number.isFinite(e.ms) &&
-              ["visible", "hidden"].includes(e.state),
-          )
-          .map(({ segment, ms, state }) => ({ segment, ms, state })),
-        pastes: events.filter((e) => e.kind === "edit" && e.source === "paste")
-          .length,
-        hidden: events.filter(
-          (e) => e.kind === "visibility" && e.state === "hidden",
-        ).length,
-        visibility: events
-          .filter(
-            (e) =>
-              e.kind === "visibility" &&
-              ["visible", "hidden"].includes(e.state),
-          )
-          .at(-1)?.state,
-      },
-    }),
-    seq,
+    JSON.stringify({ version: 2, gap, first: b.first, last: b.last, box }),
+    b.last,
   ).run();
   return gap;
 }
@@ -220,14 +150,6 @@ async function deliver(sql, db, r, a, b, writer, now) {
       ack: ack(saved),
     });
   }
-  let gap = false;
-  if (b.events?.length) {
-    try {
-      gap = await diagnostics(sql, a, { ...b, batch }, now);
-    } catch {
-      gap = true;
-    }
-  }
   return reply({
     ...projection(
       r,
@@ -243,6 +165,5 @@ async function deliver(sql, db, r, a, b, writer, now) {
       now,
     ),
     ack: { batch, revision, arrival: now, receipt },
-    gap,
   });
 }

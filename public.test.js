@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes, createHash } from "node:crypto";
 import { start } from "./dev.js";
+import { sealedLesson } from "./fixture.js";
 
 test("bare public pages and refusing self-announced AI agents", async (t) => {
   const password = randomBytes(32).toString("hex");
@@ -49,54 +50,20 @@ test("bare public pages and refusing self-announced AI agents", async (t) => {
     assert.ok(res.ok, path + " " + data.error);
     return data;
   };
-  const { id: q } = await write("questions", {
-    type: "written",
-    prompt: "Поясніть вибір",
-    folder: ["Навчання"],
-    tags: [],
-    options: [],
-    correct: [],
-  });
-  const { id: testId } = await write("tests", {
-    name: "Вправа",
-    pools: [
-      {
-        name: "Текст",
-        type: "written",
-        include: [q],
-        exclude: [],
-        required: [],
-        draw: 1,
-        folder: [],
-        tags: [],
-      },
-    ],
-  });
-  const { id: classId } = await write("classes", {
-    name: "8-А",
-    students: [{ name: "Анна Приклад", label: "Анна П." }],
-  });
-  const { id, link } = await write("runs", {
-    classId,
-    testId,
-    minutes: 10,
-    limit: 1,
-  });
+  const { id, link, seat, key } = await sealedLesson(origin, cookie, password);
   const join = (b, headers = {}) =>
     fetch(origin + "/api/join", {
       method: "POST",
       headers: { origin, ...headers },
       body: JSON.stringify({ link, ...b }),
     });
-  const roster = await (await join({})).json();
-  const seat = roster.roster[0].seat;
   const refused = await join(
     { seat },
     { "Signature-Agent": '"https://chatgpt.com"' },
   );
   assert.equal(refused.status, 403);
   assert.match((await refused.json()).error, /ШІ-агента/);
-  const { token } = await (await join({ seat })).json();
+  const { token } = await (await join({ seat, key })).json();
   assert.ok(token);
   const attempt = (headers = {}) =>
     fetch(origin + "/api/attempt", {

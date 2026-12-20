@@ -84,9 +84,6 @@ writeFileSync(
     JSON.stringify(assets) +
     ";\n" +
     [
-      "selection.js",
-      "exchange.js",
-      "authoring.js",
       "media.js",
       "attempt.js",
       "classroom.js",
@@ -94,7 +91,6 @@ writeFileSync(
       "privacy.js",
       "metrics.js",
       "dashboard.js",
-      "replay.js",
       "replay-api.js",
       "room.js",
       "worker.js",

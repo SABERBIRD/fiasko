@@ -261,3 +261,62 @@ export async function unlockVault(teacherKey, record) {
   const privatePkcs8 = await open(account, record.privateKey, "private");
   return vaultFrom(account, privatePkcs8, record.publicKey);
 }
+
+// Pictures: sealed in chunks of 16 KiB so a learner's page can open and show
+// each chunk as soon as it arrives. Layout per chunk: 4-byte length (big
+// endian) of iv+ciphertext, 12-byte iv, ciphertext.
+export async function sealChunks(key, bytes, size = 16384) {
+  const parts = [];
+  for (let at = 0; at < bytes.length; at += size) {
+    const iv = randomBytes(12);
+    const ct = new Uint8Array(
+      await subtle.encrypt(
+        { name: "AES-GCM", iv },
+        key,
+        bytes.subarray(at, at + size),
+      ),
+    );
+    const head = new Uint8Array(4);
+    new DataView(head.buffer).setUint32(0, 12 + ct.length);
+    parts.push(head, iv, ct);
+  }
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
+// Opens every complete chunk; `used` tells how many input bytes were consumed,
+// so the caller keeps the rest until more bytes arrive.
+export async function openChunks(key, bytes) {
+  const parts = [];
+  let at = 0;
+  while (at + 4 <= bytes.length) {
+    const n = new DataView(bytes.buffer, bytes.byteOffset + at, 4).getUint32(0);
+    if (n < 28 || at + 4 + n > bytes.length) break;
+    const iv = bytes.subarray(at + 4, at + 16);
+    try {
+      parts.push(
+        new Uint8Array(
+          await subtle.decrypt(
+            { name: "AES-GCM", iv },
+            key,
+            bytes.subarray(at + 16, at + 4 + n),
+          ),
+        ),
+      );
+    } catch {
+      throw Error("Не вдалося розшифрувати зображення.");
+    }
+    at += 4 + n;
+  }
+  const plain = new Uint8Array(parts.reduce((s, p) => s + p.length, 0));
+  let o = 0;
+  for (const p of parts) {
+    plain.set(p, o);
+    o += p.length;
+  }
+  return { plain, used: at };
+}
