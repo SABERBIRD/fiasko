@@ -47,6 +47,8 @@ Retro computing: pastel "windows" with a dark outline, coloured title bars and a
 | `primary` | `#ff2bd6` with `#1a1024` text | `#ff5fe0` with `#1a0f26` text | Main button |
 | `selected` | `#ffe1f6` | `#55306e` | Chosen answer option |
 | `logo` | `#7b3fe4` | `#ff8ae8` | «ФІАСКО» wordmark |
+| `danger` | `#b3261e` | `#ff9a8f` | Errors, wrong answers |
+| `notice` | `#ffe58a` with `#5a3a00` text | `#ffd84d` with `#2b1d00` text | Warnings: waiting for review, offline, browser observation mark |
 
 Title bar text is white or `#1a1024`, whichever gives at least 4.5:1 on that bar.
 
