@@ -88,9 +88,22 @@ See [classroom contracts](docs/classroom.md) for timing, transfer and recovery l
 
 The 0.6 upgrade uses the existing 0005 schema. Restart the local server after updating the code and close older student tabs to let the service worker update. Earlier journals can have less timing and recovery detail.
 
-### Deployment preparation
+### Production deployment
 
-`npm run build` emits a standalone ES module at dist/worker.mjs with embedded public assets. There is no deployment script. Before any future deployment, provision a fresh D1 database, apply migrations/0001_foundation.sql, migrations/0002_authoring.sql, migrations/0003_classroom.sql, migrations/0004_resilience.sql, migrations/0005_dashboard.sql and migrations/0006_media.sql once in order and bind it as DB. Use compatibility date 2025-09-01 or later. Generate a uniformly random 32-byte key encoded as 64 hexadecimal characters in a password manager. Store the lowercase SHA-256 hex digest of that exact ASCII string without a newline as the Worker secret TEACHER_SHA256. Keep the original key private. Human passwords are unsuitable for this verifier. Use HTTPS and review the pilot requirements in the roadmap before publishing.
+Pushes to main run [Fiasko production](.github/workflows/deploy.yml). Use Actions → Fiasko production → Run workflow on main to retry. Protect main and review workflow changes. Only trusted maintainers should have write access. Review the [pilot requirements](ROADMAP.md) and [retention policy](docs/identity.md) before using real data.
 
+Register a workers.dev subdomain in Cloudflare. Reserve the Worker name `fiasko` and D1 name `fiasko-production`. The workflow provisions these resources. In GitHub Settings → Secrets and variables → Actions add three repository secrets.
 
-From 0.4 apply 0005 and 0006 in order. From 0.5 or 0.6 apply only migrations/0006_media.sql. Configure a daily Worker Cron Trigger (for example `0 2 * * *` UTC) to invoke the scheduled cleanup handler. Without a trigger, saving the retention setting runs cleanup for the current teacher. The local tests invoke the handler explicitly. See [retention and deletion](docs/identity.md) before any pilot.
+| Secret | Value |
+| --- | --- |
+| CLOUDFLARE_ACCOUNT_ID | Cloudflare account ID, 32 hex digits |
+| CLOUDFLARE_API_TOKEN | API token restricted to this account with Workers Scripts Edit and D1 Edit |
+| TEACHER_SHA256 | Lowercase SHA-256 hex of the teacher key, with no trailing newline in the input |
+
+Generate the key on a trusted private computer. Save the first line in a password manager for teacher sign-in and put only the second line in TEACHER_SHA256. Never run this generator in Actions or paste its output in a ticket.
+
+```sh
+node -e "const c=require('node:crypto'), k=c.randomBytes(32).toString('hex'); console.log(k); console.log(c.createHash('sha256').update(k).digest('hex'))"
+```
+
+The job runs npm ci, npm run build and npm test before exposing credentials to `node scripts/deploy.js`. The script calls the Cloudflare API directly. It applies migrations 0001–0006 in order and tracks them in fiasko_migrations. Append new numbered migrations and keep published SQL unchanged. A pre-existing unmanaged database with application tables or Worker without the workflow tag stops the release. The Worker binds DB and TEACHER_SHA256, schedules cleanup at 02:00 UTC and serves HTTPS on workers.dev. The run summary links to the site after checking the home page and HTTP 401 for anonymous class access. A failed check after upload does not roll back a release. Inspect the run and D1 migration history before retrying interrupted changes.
