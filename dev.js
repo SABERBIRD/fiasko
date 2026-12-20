@@ -25,6 +25,7 @@ export async function start(password, persist = false) {
     activity: "0005_dashboard",
     media: "0006_media",
     agent_marks: "0007_agents",
+    vaults: "0008_vault",
   })) {
     if (
       await db

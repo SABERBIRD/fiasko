@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { randomBytes, createHash } from "node:crypto";
 import { start } from "./dev.js";
 
 // Waits for the next JSON message that matches.
@@ -38,7 +38,9 @@ test("one WebSocket per class: same answers as HTTP, presence and pushes", async
   const login = await fetch(origin + "/api/teacher/session", {
     method: "POST",
     headers: { origin },
-    body: JSON.stringify({ password }),
+    body: JSON.stringify({
+      proof: createHash("sha256").update(password).digest("hex"),
+    }),
   });
   const cookie = login.headers.get("set-cookie").split(";")[0];
   const write = async (path, b, method = "POST") => {

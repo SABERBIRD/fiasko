@@ -10,6 +10,11 @@ for (const [path, file, mime] of [
 ]) {
   assets[path] = [mime, readFileSync("public/" + file, "utf8")];
 }
+// Shared browser crypto (docs/encryption.md); the Worker never includes it.
+const vaultCode = readFileSync("vault.js", "utf8")
+  .replaceAll("export async function ", "async function ")
+  .replaceAll("export function ", "function ");
+assets["/app.js"][1] = vaultCode + "\n" + assets["/app.js"][1];
 assets["/selection.js"] = [
   "text/javascript",
   readFileSync("selection.js", "utf8"),
@@ -35,7 +40,8 @@ assets["/join"] = [
 ];
 assets["/student.js"] = [
   "text/javascript",
-  readFileSync("public/app.js", "utf8").split("async function api(")[0] +
+  vaultCode +
+    readFileSync("public/app.js", "utf8").split("async function api(")[0] +
     readFileSync("attempt.js", "utf8") +
     readFileSync("public/student.js", "utf8"),
 ];

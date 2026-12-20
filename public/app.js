@@ -124,22 +124,43 @@ async function api(path, method = "GET", body) {
   return data;
 }
 let generation = 0;
+// Unwrapped keys live only in memory: a reload asks for the key again.
+let keys = null;
+async function unlock(teacherKey) {
+  const { vault } = await api("vault");
+  if (vault) keys = await unlockVault(teacherKey, vault);
+  else {
+    const made = await createVault(teacherKey);
+    await api("vault", "PUT", { vault: made.record });
+    keys = made.vault;
+  }
+}
 function login() {
   generation++;
+  keys = null;
   nav.replaceChildren();
   const password = field("", "password");
   password.autocomplete = "current-password";
-  section.replaceChildren(
-    el("h1", "Кабінет учителя"),
-    form(
-      "Увійти",
-      async () => {
-        await api("session", "POST", { password: password.value });
-        await openPage();
-      },
-      label("Ключ учителя", password),
-    ),
+  const note = el(
+    "p",
+    "Дані зашифровані вашим ключем. Сервер не бачить ні питань, ні відповідей учнів. Якщо ключ загубити, дані не повернути.",
   );
+  note.className = "mut";
+  const signIn = form(
+    "Увійти",
+    async () => {
+      status.textContent = "Відкриваємо зашифровані дані…";
+      await api("session", "POST", { proof: await keyProof(password.value) });
+      await unlock(password.value);
+      password.value = "";
+      status.textContent = "";
+      await openPage();
+    },
+    label("Ключ учителя", password),
+  );
+  const box = win("вхід для вчителя", 1, signIn, note);
+  box.style.cssText = "max-width: 28rem; margin: 2rem auto";
+  section.replaceChildren(box);
 }
 const pages = {
   questions: "Банк питань",
@@ -515,9 +536,4 @@ function bank(records) {
   );
   render();
 }
-api("session")
-  .then(() => openPage())
-  .catch((e) => {
-    login();
-    if (e.message !== "Увійдіть до кабінету.") status.textContent = e.message;
-  });
+login();

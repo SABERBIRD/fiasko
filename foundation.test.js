@@ -19,7 +19,9 @@ test("Foundation", async (t) => {
       headers: { origin: source, cookie },
       body: JSON.stringify(body),
     });
-  const login = await call("session", "POST", { password });
+  const login = await call("session", "POST", {
+    proof: createHash("sha256").update(password).digest("hex"),
+  });
   assert.equal(login.status, 200);
   const header = login.headers.get("set-cookie");
   assert.match(header, /Secure; HttpOnly; SameSite=Strict/);
@@ -55,7 +57,7 @@ test("Foundation", async (t) => {
       403,
     );
     assert.equal(
-      (await call("session", "POST", { password: "invalid" })).status,
+      (await call("session", "POST", { proof: "0".repeat(64) })).status,
       401,
     );
   });
@@ -391,7 +393,7 @@ test("Foundation", async (t) => {
     );
     let res;
     for (let i = 0; i < 11; i++)
-      res = await call("session", "POST", { password: "bad" });
+      res = await call("session", "POST", { proof: "bad" });
     assert.equal(res.status, 429);
   });
 });

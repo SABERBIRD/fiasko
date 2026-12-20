@@ -136,6 +136,47 @@ async function digest(value) {
 const cookie = (token, age) => ({
   "Set-Cookie": `__Host-teacher=${token}; Max-Age=${age}; Path=/; Secure; HttpOnly; SameSite=Strict`,
 });
+// Wrapped keys: written once on first sign-in, read on every sign-in.
+async function vault(sql, owner, method, body, now) {
+  if (method === "GET") {
+    const row = await sql(
+      "SELECT data FROM vaults WHERE owner=?",
+      owner,
+    ).first();
+    return reply(row ? { vault: JSON.parse(row.data) } : {});
+  }
+  requireValue(method === "PUT", "Дія недоступна.", 405);
+  const b = (await body()).vault;
+  const box = (x) =>
+    x && x.v === 1 && typeof x.iv === "string" && typeof x.ct === "string";
+  requireValue(
+    b &&
+      b.version === 1 &&
+      Number.isInteger(b.rounds) &&
+      b.rounds >= 600000 &&
+      typeof b.salt === "string" &&
+      typeof b.publicKey === "string" &&
+      box(b.account) &&
+      box(b.privateKey),
+  );
+  const data = JSON.stringify({
+    version: 1,
+    rounds: b.rounds,
+    salt: b.salt,
+    account: b.account,
+    publicKey: b.publicKey,
+    privateKey: b.privateKey,
+  });
+  requireValue(data.length < 8000);
+  const result = await sql(
+    "INSERT OR IGNORE INTO vaults VALUES(?,?,?)",
+    owner,
+    data,
+    now,
+  ).run();
+  requireValue(result.meta.changes, "Ключі вже створено.", 409);
+  return reply({}, 201);
+}
 async function api(req, env, url) {
   const sql = (query, ...args) => env.DB.prepare(query).bind(...args);
   const now = Date.now();
@@ -215,7 +256,9 @@ async function api(req, env, url) {
       now + 60000,
     ).first();
     requireValue(limit.attempts <= 10, "Спробуйте за хвилину.", 429);
-    const hash = await digest(clean((await body()).password));
+    // The browser sends SHA-256 of the teacher key, never the key itself.
+    const hash = clean((await body()).proof, 64).toLowerCase();
+    requireValue(/^[0-9a-f]{64}$/.test(hash), "Невірний ключ.", 401);
     requireValue(
       env.TEACHER_SHA256?.length === 64 &&
         crypto.subtle.timingSafeEqual(
@@ -260,6 +303,7 @@ async function api(req, env, url) {
       Number(url.searchParams.get("after") ?? 0),
       now,
     );
+  if (kind === "vault" && !id) return vault(sql, owner, method, body, now);
   if (kind === "privacy" && !id)
     return privacy(sql, env.DB, owner, method, body, now);
   if (kind === "runs" && id && method !== "GET") {

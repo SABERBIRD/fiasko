@@ -12,6 +12,13 @@ This overrides the account, password and recovery-phrase parts below where they 
 - If the key is lost, nobody, including the owner and the service, can read the encrypted data again. The owner keeps a copy of the key.
 - An earlier attempt with accounts (email, password, recovery phrase) was built and reverted the same day.
 
+### Built (stage 1, December 2026)
+
+- `vault.js` (browser and Node tests): PBKDF2-HMAC-SHA256 600,000 rounds → HKDF → AES-256-GCM wrapping key; a random account key; an ECDH P-256 key pair whose private key is sealed with the account key; `seal`/`open` for JSON with associated data naming the record's place; `sealTo`/`openFrom` (ephemeral ECDH + HKDF + AES-GCM) for student devices; byte sealing for pictures; a 16-byte public key fingerprint.
+- Sign-in sends `{proof}` = SHA-256 of the trimmed key; the Worker compares it with `TEACHER_SHA256` and never receives the key.
+- `GET/PUT /api/teacher/vault` stores the wrapped keys once per owner (migration `0008_vault.sql`); a second `PUT` is refused.
+- The teacher app keeps the unwrapped keys in memory only. A reload asks for the key again; signing out forgets them.
+
 ## How others do it
 
 - **Proton.** The private key is generated in the browser and encrypted with the user's password before upload. The password is hashed with bcrypt and a per-user salt; the result encrypts the key with AES-256. A recovery phrase, generated at sign-up and never stored on the server, encrypts a backup copy of the account key; an optional recovery file does the same. Resetting the password without either makes old data unreadable. [Private key storage](https://proton.me/support/how-is-the-private-key-stored), [data recovery](https://proton.me/blog/data-recovery-end-to-end-encryption).
