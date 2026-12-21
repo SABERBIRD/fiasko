@@ -133,7 +133,20 @@ async function mainPath(t, pages, errors, notes, wires) {
       );
       return page;
     };
-    const teacher = await open({ viewport: { width: 1280, height: 900 } });
+    // The teacher's connection to the meeting point can be cut, as when a
+    // phone puts the page to sleep.
+    const teacherCut = { on: false, open: new Set() };
+    const teacher = await open(
+      { viewport: { width: 1280, height: 900 } },
+      null,
+      (context) =>
+        context.routeWebSocket(/\/api\/meet/, (ws) => {
+          if (teacherCut.on) return ws.close();
+          ws.connectToServer();
+          teacherCut.open.add(ws);
+          ws.onClose(() => teacherCut.open.delete(ws));
+        }),
+    );
     // On a failure, say what the page said and what broke in it.
     const button = async (page, name) => {
       try {
@@ -292,11 +305,11 @@ async function mainPath(t, pages, errors, notes, wires) {
     await answer2();
     await saved2();
     // A phone or tablet puts the teacher's page to sleep when the teacher
-    // switches apps: Chrome's "frozen" state. The learner keeps working;
-    // the answer waits on the learner's phone and arrives once the
-    // teacher's page wakes up.
-    const sleeper = await teacher.context().newCDPSession(teacher);
-    await sleeper.send("Page.setWebLifecycleState", { state: "frozen" });
+    // switches apps, and its connection to the meeting point goes. The
+    // learner keeps working; the answer waits on the learner's phone and
+    // arrives once the teacher's page is back.
+    teacherCut.on = true;
+    for (const ws of teacherCut.open) await ws.close();
     await next2.click();
     await phone2.getByText("питання 2 з 3").waitFor();
     await answer2();
@@ -304,7 +317,7 @@ async function mainPath(t, pages, errors, notes, wires) {
       .getByText("Збережено на телефоні · чекає інтернету")
       .waitFor({ timeout: 40000 });
     await phone2.waitForTimeout(long ? 180000 : 5000);
-    await sleeper.send("Page.setWebLifecycleState", { state: "active" });
+    teacherCut.on = false;
     await saved2();
     // The connection drops: the learner keeps working, answers wait on the
     // phone and arrive when the connection is back.

@@ -44,7 +44,9 @@ async function lesson(t, teacherDevice) {
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
     page.on("pageerror", (e) => errors.push(e.message));
-    page.on("dialog", (d) => d.accept());
+    page.on("dialog", (d) =>
+      d.type() === "prompt" ? d.accept("9-А") : d.accept(),
+    );
     return page;
   };
   const button = (page, name) =>
