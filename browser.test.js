@@ -58,9 +58,19 @@ async function mainPath(t, pages, errors, notes, wires) {
     const origin = String(await mf.ready).replace(/\/$/, "");
     // The long check runs Chrome with a window (under xvfb in CI), where a
     // tab in the background is hidden as on a teacher's computer.
+    // Playwright turns off Chrome's slowing of background tabs by default;
+    // the long check keeps it on, as on a teacher's computer.
+    const long = process.env.FIASKO_LONG === "1";
     const browser = await chromium.launch({
       executablePath,
-      headless: process.env.FIASKO_LONG !== "1",
+      headless: !long,
+      ignoreDefaultArgs: long
+        ? [
+            "--disable-background-timer-throttling",
+            "--disable-renderer-backgrounding",
+            "--disable-backgrounding-occluded-windows",
+          ]
+        : [],
     });
     t.after(() => browser.close());
     // The clipboard is replaced, so the copied link can be read back; the
@@ -255,19 +265,13 @@ async function mainPath(t, pages, errors, notes, wires) {
     // The teacher switches to another tab (a video call, a messenger): the
     // class goes on. FIASKO_LONG=1 keeps it in the background for six minutes,
     // past the point where Chrome slows down background tabs.
-    const long = process.env.FIASKO_LONG === "1";
     // Another tab opens in the teacher's window and comes to the front, as
     // when the teacher switches to a video call. With a real window (the
     // long check) Chrome then treats the class tab as hidden.
-    const cdp = await teacher.context().newCDPSession(teacher);
-    const { targetInfo } = await cdp.send("Target.getTargetInfo");
-    const top = await browser.newBrowserCDPSession();
-    const tab = await top.send("Target.createTarget", {
-      url: origin + "/",
-      browserContextId: targetInfo.browserContextId,
-      newWindow: false,
-      background: false,
-    });
+    const popup = teacher.waitForEvent("popup");
+    await teacher.evaluate((u) => window.open(u, "_blank"), origin + "/");
+    const tab = await popup;
+    await tab.bringToFront();
     await teacher.waitForTimeout(1000);
     const hidden = await teacher.evaluate(() => document.visibilityState);
     console.log("teacher tab in background: " + hidden);
@@ -315,7 +319,7 @@ async function mainPath(t, pages, errors, notes, wires) {
     await phone2.waitForTimeout(long ? 60000 : 15000);
     cut.on = false;
     await saved2();
-    await top.send("Target.closeTarget", { targetId: tab.targetId });
+    await tab.close();
     await teacher.bringToFront();
     // Back and Next stay at the bottom of the phone screen.
     const next = phone.getByRole("button", { name: "Далі", exact: true });
