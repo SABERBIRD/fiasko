@@ -102,26 +102,26 @@ For the teacher it looks like an ordinary registration: open the site, press «�
 
 - **Form** (Chrome guidance, [autofill sign-up form](https://developer.chrome.com/docs/modern-web-guidance/guides/forms/autofill-sign-up-form)): a real `<form>` with a submit button; «Ім'я або логін» with `autocomplete="username"`; «Пароль» with `autocomplete="new-password"` and a «Показати» toggle; stable `name`/`id`. One password field, not two: the guidance advises against repeating it, and the toggle lets the teacher check what they typed. After pressing «Зареєструватися» the page moves to the teacher's cabinet (a real navigation), so every browser sees a finished sign-up and offers to save. At least 8 characters; no other rules.
 - **Keys:** the password is stretched (PBKDF2-HMAC-SHA256, 600,000 rounds, salt in the file) into the key that unlocks the account key, as vault.js does today. The account key seals the file.
-- **Recovery key:** without a server a forgotten password cannot be reset. At registration the site makes a recovery key, shows it once, and offers «Зберегти у файл» and «Надрукувати». The account key is also locked with it, so recovery key plus file opens everything and sets a new password. Same model as Proton and Bitwarden (encryption.md).
-- **Sign-in in another browser:** «Відкрити мій файл» → the file carries the teacher's name unencrypted, so the sign-in form shows it already filled in and the browser's saved password fills the rest. «Увійти», with «Не запам’ятовувати на цьому пристрої» as today. «Забули пароль?» → recovery key + new password.
+- **Recovery:** no recovery key; see «Recovery through Google» below.
+- **Sign-in in another browser:** «Відкрити мій файл» → the file carries the teacher's name unencrypted, so the sign-in form shows it already filled in and the browser's saved password fills the rest. «Увійти», with «Не запам’ятовувати на цьому пристрої» as today. «Забули пароль?» → recovery through Google (below).
 - **Same browser:** remembered as today (non-extractable keys, 30 days unless «Не запам’ятовувати»); no password asked on every visit.
 - The welcome window's «Почати з нуля» becomes «Зареєструватися»; «Відкрити мій файл» stays.
 - The teacher's name is only a label for the browser's password manager and the file; it is never checked against any list and two teachers may use the same name.
 
-## Recovery without a recovery key (owner, 21 December 2026, 18:25; proposal awaiting his pick)
+## Recovery through Google, data stays in the file (owner's decision, 21 December 2026, 18:30–18:59)
 
-His words, summarised: no secret phrases or recovery keys; let the teacher sign in with Google, Apple or another big account to get back in, still without our own server. «Забули пароль?» must be a button in our design, not underlined text.
-
-Research:
-- **Google** works without a server: the page signs in with Google Identity Services and keeps the teacher's sealed file and the account key in the hidden app folder of the teacher's own Google Drive (scope `drive.appdata`, which Google lists as non-sensitive, [Drive scopes](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)). No security review is needed, only brand verification: a homepage and privacy policy on a domain we own and verify ([requirements](https://support.google.com/cloud/answer/13464321)). So Фіаско needs its own domain (workers.dev cannot be verified). Data then saves into Drive by itself and opens on any device after «Увійти через Google»; the file windows stay only for teachers without Google. Whoever controls the teacher's Google account can open the data. School Google accounts can be limited by the school's admin.
-- **Passkeys with PRF** (a key in the phone's or computer's password manager that can unlock data): no PRF on Windows 10 or on Windows 11 before the February 2026 update ([support matrix](https://www.corbado.com/blog/passkeys-prf-webauthn)), so not the same on every system yet.
-- **Apple**: Sign in with Apple only says who the person is and stores nothing; storage needs iCloud CloudKit; both need a paid Apple developer membership. Later, if needed.
-- **Microsoft**: OneDrive has an app folder like Google's; can be a second button later.
-
-Proposal: «Увійти через Google» as the main way; «Без Google» keeps name + password + file, with no recovery key and a plain warning that a forgotten password cannot be restored without Google (Google can be connected later). Recovery-key window removed.
+- **Rejected (his words, 18:30):** syncing the teacher's data through Google Drive. Many people's free Google storage is already full, and pictures take space. The tests stay in the teacher's own `.fiasko` file with the approved file windows.
+- **Agreed (18:32 «Ну давай, да», 18:59 «Так, підходить"):** no recovery key or phrase. Google is only for a forgotten password:
+  - The data is sealed with a random account key. The password locks one copy of that key (PBKDF2, as above); this copy lives in the file and in the browser.
+  - Optionally, a second copy of the account key goes once into the hidden app folder of the teacher's own Google Drive (scope `drive.appdata`, non-sensitive, [Drive scopes](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)). It is a few hundred bytes, written once, never the tests.
+  - **Registration** is always «Ім'я або логін» + «Пароль» (approved window). Right after it, an optional window «Підключити Google для відновлення» with «Підключити Google» and «Пізніше». It can also be connected later from the settings.
+  - **Daily sign-in** is by password only (approved window); Google is never needed for it.
+  - **«Забули пароль?»** (a button in our design) → «Увійти через Google» → the site reads the key copy from Drive, opens the file, and asks for a new password. Nothing is re-encrypted: only the password's copy of the key is replaced. The teacher then saves the file as usual.
+  - **Honest limits, said in the windows:** whoever can sign in to the teacher's Google account and has the file can open it; a completely full Google Drive refuses even this small copy, so connecting then fails with a plain message; without Google connected, a forgotten password cannot be restored.
+- **Needs from the owner, when the build reaches Google:** a domain of our own (about $10 a year) with a homepage and a privacy policy page, verified for Google's brand check ([requirements](https://support.google.com/cloud/answer/13464321)), and a Google Cloud project (free). He will be told when this step is due.
+- **Checked and set aside:** passkeys with PRF (not on Windows 10 or Windows 11 before the February 2026 update, [support matrix](https://www.corbado.com/blog/passkeys-prf-webauthn)); Apple (paid developer membership, sign-in stores nothing); Microsoft OneDrive (same idea as Google, possible second button later).
 
 ## Open
 
-- Owner's pick of the recovery proposal above.
-- Mockup of the registration windows (welcome, registration, recovery key, sign-in from a file, forgotten password) for the owner's approval before code: [canvas](https://claude.ai/artifact/HAzbvduugGCWSUvuE1Rksg).
+- Registration windows ([canvas](https://claude.ai/artifact/HAzbvduugGCWSUvuE1Rksg)): welcome, registration and sign-in from a file approved; «Підключити Google для відновлення» and the two «Забули пароль?» windows wait for the owner's approval before code.
 - Agent trap (agents.md): per-learner game records move into the teacher's browser and file; the site-wide open counter has no home without a server, decide with the owner when the rebuild reaches it.
