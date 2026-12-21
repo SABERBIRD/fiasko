@@ -31,3 +31,7 @@ Default choice score is full weight for exact option-set equality, zero otherwis
 ## Teacher review (0.5)
 
 The review editor recalculates provisional percent using assessed weight only. An empty denominator has no percentage. A recommendation appears after submission and review of all nonblank written responses. The scale is editable per attempt from 1 to 100, initially 12. Applying the recommendation is optional. The teacher can enter another integer on the selected scale or leave the grade empty. Reopening or replacing a submission clears its grade. The results view averages percentages over fully reviewed submissions and lists the current attempt for each roster member.
+
+## Agreed additions (21 December 2026)
+
+Message to all learners, matching and sequence questions with partial points per pair or position, return to unanswered questions with a question list, and read aloud. Not built yet; details in [design](design.md#agreed-additions-21-december-2026-not-built-yet).

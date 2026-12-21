@@ -77,6 +77,22 @@ General rule: one window per list. Questions inside it are separated by a thin l
 - Written answers show the points field inline.
 - **Order:** questions are shuffled for learners, but the teacher always sees them in one fixed order (the test's order) for every learner, so a tricky question stays in the same place from one learner to the next.
 
+## Agreed additions (21 December 2026, not built yet)
+
+Chosen by the owner from a review of other testing sites (Google Forms, Classtime, Moodle, Wayground, Kahoot, the Ukrainian NMT format). They are built together with the serverless rework, once that is decided, so nothing is built twice. Each new screen part is shown to the owner as a mockup before code. Not wanted: post-test review for learners, badges or an end screen, «sure / not sure» marks, speed leaderboards.
+
+1. **Message to all learners.** On the class screen the teacher types one line and sends it; every learner sees it on top of the current question until they close it (for example «У питанні 5 помилка, пропустіть»). One way only, no chat. It travels over the class connection that is already open; a learner who was offline gets it on reconnect.
+2. **Matching and sequence questions** (as in the NMT history test, tasks 21–27).
+   - Matching: a left list and a right list; the learner joins each left item to one right item. Sequence: the learner puts the items in order.
+   - On phones both work by taps, never by dragging: tap an item, then tap its pair or its place. Keyboard works too.
+   - Partial points (owner's yes, 21 December 2026): each correct pair or each item in its correct place earns its share of the question's weight, for example 3 of 4 pairs = 3/4 of the weight. «Several answers» questions stay all-or-nothing as today.
+   - Both types go into the block editor, the bank, the paste parser and the AI prompt.
+3. **Coming back to unanswered questions.**
+   - «Далі» on the last question goes to the first question still without an answer; when all are answered it goes to handing in.
+   - A «Список питань» button opens the list of the learner's questions in their own order, each marked answered or not; tapping one opens it.
+   - Works only when going back is allowed in the launch settings. No flags.
+4. **Read aloud.** A button on the question reads the question and its options with the device's own built-in voice (browser speech), only when pressed. Nothing is downloaded and nothing runs until the press. The button is hidden when the device has no Ukrainian voice, and when text masking against AI is on.
+
 ## Visual style
 
 Retro computing: pastel "windows" with a dark outline, coloured title bars and a hard offset shadow, plus an amber terminal for data such as the class list. Pink palette. Two themes, chosen automatically from the device setting, with a manual switch in «Налаштування».
