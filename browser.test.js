@@ -23,6 +23,7 @@ test(
     const browser = await chromium.launch({ executablePath });
     t.after(() => browser.close());
     const errors = [];
+    const notes = [];
     // The clipboard is replaced, so the copied link can be read back; the
     // file pickers are replaced, so the saved file can be read back and
     // opened again (a real picker is a window outside the page).
@@ -55,14 +56,35 @@ test(
       const page = await context.newPage();
       page.setDefaultTimeout(10000);
       page.on("pageerror", (e) => errors.push(e.message));
+      page.on(
+        "console",
+        (m) => m.type() === "error" && notes.push(m.text().slice(0, 300)),
+      );
       page.on("dialog", (d) =>
         d.type() === "prompt" ? d.accept("7-Б") : d.accept(),
       );
       return page;
     };
     const teacher = await open({ viewport: { width: 1280, height: 900 } });
-    const button = (page, name) =>
-      page.getByRole("button", { name, exact: true }).click();
+    // On a failure, say what the page said and what broke in it.
+    const button = async (page, name) => {
+      try {
+        await page.getByRole("button", { name, exact: true }).click();
+      } catch (e) {
+        const said = await page
+          .locator("[role=status]")
+          .first()
+          .textContent()
+          .catch(() => "");
+        throw Error(
+          e.message.split("\n")[0] +
+            " | page says: " +
+            said +
+            " | errors: " +
+            [...errors, ...notes].join(" ; "),
+        );
+      }
+    };
 
     await teacher.goto(origin + "/teacher");
     await teacher.getByText("Вітаю!").waitFor();

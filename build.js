@@ -1,5 +1,17 @@
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync, mkdirSync, readdirSync } from "node:fs";
+import {
+  readFileSync,
+  writeFileSync as writeNow,
+  renameSync,
+  mkdirSync,
+  readdirSync,
+} from "node:fs";
+// Test files build in parallel: each output appears whole or not at all.
+function writeFileSync(path, text) {
+  const temp = path + "." + process.pid + ".tmp";
+  writeNow(temp, text);
+  renameSync(temp, path);
+}
 mkdirSync("dist", { recursive: true });
 const assets = {};
 for (const [path, file, mime] of [
