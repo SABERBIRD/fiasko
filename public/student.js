@@ -126,7 +126,7 @@ function record(kind, payload = {}) {
 // Send when something real happened: an answer a few seconds after the last
 // change (at most every 10 s while typing), leaving the tab and finishing at once.
 const sendNow = new Set(["submit", "timeout"]),
-  sendSoon = new Set(["edit", "toggle", "clear", "point"]);
+  sendSoon = new Set(["edit", "toggle", "clear", "point", "pair"]);
 let firstUnsent = 0;
 function planSend(kind) {
   if (stopped || failures) return;
