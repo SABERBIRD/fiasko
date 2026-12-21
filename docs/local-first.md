@@ -110,4 +110,5 @@ For the teacher it looks like an ordinary registration: open the site, press Â«Ð
 
 ## Open
 
-- Mockup of the registration windows (welcome, registration, recovery key, sign-in from a file, forgotten password) for the owner's approval before code.
+- Mockup of the registration windows (welcome, registration, recovery key, sign-in from a file, forgotten password) for the owner's approval before code: [canvas](https://claude.ai/artifact/HAzbvduugGCWSUvuE1Rksg).
+- Agent trap (agents.md): per-learner game records move into the teacher's browser and file; the site-wide open counter has no home without a server, decide with the owner when the rebuild reaches it.
