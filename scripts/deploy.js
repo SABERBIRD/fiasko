@@ -114,7 +114,12 @@ const types = {
   txt: "text/plain; charset=utf-8",
   woff2: "font/woff2",
   wasm: "application/wasm",
+  png: "image/png",
+  xml: "application/xml; charset=utf-8",
 };
+// The home page, robots.txt and the site map name the site's own address
+// (search and link previews); a later own domain only changes this line.
+const url = "https://" + worker + "." + subdomain + ".workers.dev";
 const siteFiles = readdirSync(siteDir, { recursive: true, withFileTypes: true })
   .filter((f) => f.isFile() && f.name !== "_headers")
   .map((f) =>
@@ -126,8 +131,11 @@ const siteFiles = readdirSync(siteDir, { recursive: true, withFileTypes: true })
 const manifest = {};
 const byHash = {};
 for (const file of siteFiles) {
-  const bytes = readFileSync(siteDir + file);
   const ext = extname(file).slice(1);
+  const raw = readFileSync(siteDir + file);
+  const bytes = types[ext]?.includes("charset")
+    ? Buffer.from(raw.toString("utf8").replaceAll("__ORIGIN__", url))
+    : raw;
   if (!types[ext]) throw Error("No content type for " + file);
   const hash = createHash("sha256")
     .update(bytes.toString("base64") + ext)
@@ -211,7 +219,6 @@ await api(script + "/subdomain", "POST", {
   enabled: true,
   previews_enabled: false,
 });
-const url = "https://" + worker + "." + subdomain + ".workers.dev";
 console.log("Checking", url);
 for (let i = 0; i < 18; i++) {
   const check = async (path) =>

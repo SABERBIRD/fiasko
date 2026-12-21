@@ -102,9 +102,21 @@ assets["/app.js"][1] = [
   ].map((f) => readFileSync(f, "utf8")),
   "login();",
 ].join("\n");
+// Search (docs/design.md, «Search and link previews»): only the home page,
+// its picture for link previews and the site map are open to search engines.
+// __ORIGIN__ becomes the site's address when it is deployed.
 assets["/robots.txt"] = [
   "text/plain",
-  "User-agent: *\nAllow: /$\nDisallow: /\n",
+  "User-agent: *\nAllow: /$\nAllow: /card.png\nAllow: /sitemap.xml\nDisallow: /\n\nSitemap: __ORIGIN__/sitemap.xml\n",
+];
+assets["/sitemap.xml"] = [
+  "application/xml",
+  '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>__ORIGIN__/</loc></url>\n</urlset>\n',
+];
+assets["/card.png"] = [
+  "image/png",
+  readFileSync("public/card.png").toString("base64"),
+  "base64",
 ];
 assets["/join"] = [
   "text/html",
@@ -219,18 +231,20 @@ const site = "dist/site/";
 // only files that no longer belong to the site are removed at the end.
 mkdirSync(site + "fonts", { recursive: true });
 const written = new Set(["_headers"]);
-const rules = ["/*", "  X-Robots-Tag: noindex, nofollow"];
+const indexable = new Set(["/", "/card.png", "/sitemap.xml"]);
+const rules = [];
 for (const [path, [, body, kind, policy]] of Object.entries(assets)) {
   if (workerPaths.has(path)) continue;
+  rules.push(path);
+  if (!indexable.has(path)) rules.push("  X-Robots-Tag: noindex, nofollow");
   if (kind === "base64") {
     writeFileSync(site + fileOf(path), Buffer.from(body, "base64"));
     written.add(fileOf(path));
-    rules.push(path, "  Cache-Control: public, max-age=604800");
+    rules.push("  Cache-Control: public, max-age=604800");
   } else {
     writeFileSync(site + fileOf(path), body);
     written.add(fileOf(path));
     rules.push(
-      path,
       "  Referrer-Policy: no-referrer",
       "  Content-Security-Policy: " + (policy ?? defaultPolicy),
     );

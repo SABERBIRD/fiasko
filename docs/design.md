@@ -161,3 +161,11 @@ Terminal:
 ## Home page (approved 21 December 2026)
 
 Mockup: https://claude.ai/artifact/BoKVBijJPaZ1YqTWxQ9PDZ. One window «фіаско»: logo, one line on what the site is («Короткі тести на уроці. Безкоштовно, без реклами, без акаунтів для учнів.»), four short points (joining by link or QR from any phone, answers kept on the learner's phone, live answers and replay, tests and results stay with the teacher), «Кабінет учителя», link to the code. A second window «спільний безкоштовний ліміт»: the bar picture, «Сьогодні всі вчителі разом використали N%», the reset time, and the line that the limit is one for the whole site, shared by all teachers. Follows the device's light or dark theme without a script. The two windows before opening a class (from 80% and 95%) are described in architecture.md, «The shared free limit».
+
+## Search and link previews (owner's yes, 21 December 2026, «Так, додай»)
+
+- Only the home page is open to search engines and agents: no `X-Robots-Tag` there, `robots.txt` allows `/`, `/card.png` and `/sitemap.xml` and disallows the rest. Every other page (teacher's cabinet, join page, game, files) keeps `noindex, nofollow`, so the agent protection (docs/agents.md) is unchanged.
+- The home page has a title, a description, Open Graph tags with `card.png` (1200×630, drawn by `scripts/card.py` in the site's style) for messengers, a canonical address and schema.org data (`WebApplication`, free) in a JSON-LD block. The JSON-LD block is data, not a script; the home page still runs nothing.
+- `sitemap.xml` lists the home page. The deploy script puts the site's own address in place of `__ORIGIN__` in the home page, `robots.txt` and the site map.
+- Google Search Console: a URL-prefix property for the workers.dev address, verified with an HTML tag that the owner copies from Search Console; the tag is added to the home page, then the site map is submitted there.
+- Moving to an own domain later: deploy the same site on the domain (the address line in `scripts/deploy.js`), make the workers.dev address answer with permanent redirects (301) to the same path on the domain, add the domain to Search Console and use its change-of-address tool. Positions may move for a few weeks.

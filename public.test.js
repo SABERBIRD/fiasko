@@ -9,8 +9,26 @@ test("bare public pages and refusing self-announced AI agents", async (t) => {
 
   const home = await fetch(origin + "/");
   const html = await home.text();
-  assert.equal(home.headers.get("x-robots-tag"), "noindex, nofollow");
-  assert.doesNotMatch(html, /app\.js|student\.js|<script/);
+  // The home page is the one page open to search engines, and runs nothing:
+  // its only script block is data for them.
+  assert.equal(home.headers.get("x-robots-tag"), null);
+  assert.match(html, /name="description"/);
+  assert.match(html, /og:image/);
+  assert.doesNotMatch(
+    html.replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/, ""),
+    /app\.js|student\.js|<script/,
+  );
+  const teacher = await fetch(origin + "/teacher");
+  assert.equal(teacher.headers.get("x-robots-tag"), "noindex, nofollow");
+  await teacher.body.cancel();
+  assert.match(
+    await (await fetch(origin + "/sitemap.xml")).text(),
+    /<loc>.*\/<\/loc>/,
+  );
+  assert.equal(
+    (await fetch(origin + "/card.png")).headers.get("content-type"),
+    "image/png",
+  );
   assert.match(html, /github\.com\/SABERBIRD\/fiasko/);
   assert.match(await (await fetch(origin + "/teacher")).text(), /\/app\.js/);
   assert.match(

@@ -21,7 +21,8 @@ test("Deploy twice, preserve data and reject an unrelated Worker", async (t) => 
     database,
     uploads = 0,
     sentFiles = 0,
-    known = new Set();
+    known = new Set(),
+    sawHome = false;
   t.mock.method(globalThis, "fetch", async (url, init) => {
     const { pathname, hostname } = new URL(url);
     if (hostname === "fiasko.test.workers.dev") {
@@ -70,6 +71,16 @@ test("Deploy twice, preserve data and reject an unrelated Worker", async (t) => 
         assert.equal(init.headers.Authorization, "Bearer upload");
         for (const [hash, file] of init.body) {
           assert.ok(file.type);
+          // The site's own address goes into the home page for search.
+          const text = Buffer.from(await file.text(), "base64").toString();
+          assert.doesNotMatch(text, /__ORIGIN__/);
+          if (text.includes("og:url")) {
+            assert.match(
+              text,
+              /https:\/\/fiasko\.test\.workers\.dev\/card\.png/,
+            );
+            sawHome = true;
+          }
           known.add(hash);
           sentFiles++;
         }
@@ -121,4 +132,5 @@ test("Deploy twice, preserve data and reject an unrelated Worker", async (t) => 
   assert.equal(uploads, 2);
   // The second release sent no files again.
   assert.equal(sentFiles, known.size);
+  assert.ok(sawHome);
 });

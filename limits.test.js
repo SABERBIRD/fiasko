@@ -57,7 +57,10 @@ test("86%: the home page bar and the warning numbers", async (t) => {
   const home = await (await fetch(origin + "/")).text();
   assert.match(home, /\/api\/usage\.svg/);
   assert.match(home, /спільний для всіх учителів/);
-  assert.doesNotMatch(home, /<script/);
+  assert.doesNotMatch(
+    home.replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/, ""),
+    /<script/,
+  );
 });
 
 test("95%: no new class, learners still reach a class", async (t) => {
