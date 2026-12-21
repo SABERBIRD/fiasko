@@ -171,6 +171,16 @@ routes.class = async (ticket, id) => {
     return a.state === "active" && now() - t > 120000;
   }
 
+  // The class runs in this tab (docs/local-first.md). On a computer the
+  // teacher may switch to other tabs and programs; phones and tablets put a
+  // page in the background to sleep, so there the teacher stays on it.
+  function awayHint() {
+    return muted(
+      onPhoneOrTablet()
+        ? "На телефоні чи планшеті не перемикайтеся на інші застосунки, поки йде тест: телефон присипляє сторінку, і учні чекатимуть, доки ви повернетеся. Їхні відповіді не загубляться."
+        : "Можна перемикатися на інші вкладки й програми, лише не закривайте цю вкладку.",
+    );
+  }
   // ---- left column ----
   const timeBox = el("div");
   const learnerBox = el("div");
@@ -242,6 +252,7 @@ routes.class = async (ticket, id) => {
             true,
           ),
           muted("Учні бачать перше питання одразу після натискання."),
+          awayHint(),
         ),
       );
       return;
@@ -305,6 +316,7 @@ routes.class = async (ticket, id) => {
               unsavedResults(),
             )
           : null,
+        r.closed ? null : awayHint(),
         r.closed
           ? null
           : button("+2 хв усім", async () => {

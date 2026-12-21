@@ -84,17 +84,20 @@ async function mainPath(t, pages, errors, notes, wires) {
       window.showSaveFilePicker = async () => handle;
       window.showOpenFilePicker = async () => [handle];
     };
-    const open = async (options, file) => {
+    const open = async (options, file, prepare) => {
       const context = await browser.newContext(options);
       await context.addInitScript(clipboard, file);
+      await prepare?.(context);
       const page = await context.newPage();
       pages.push(page);
       page.setDefaultTimeout(10000);
       page.on("pageerror", (e) => errors.push(e.message));
       // The meeting point's traffic, for reading a failure.
       const tag = "p" + pages.length + " ";
-      const wire = (text) =>
-        wires.length < 200 && wires.push(tag + text.slice(0, 140));
+      const wire = (text) => {
+        wires.push(tag + text.slice(0, 140));
+        if (wires.length > 120) wires.shift();
+      };
       page.on("websocket", (ws) => {
         wire("ws " + ws.url().split("?")[1]);
         ws.on("framesent", (f) => wire("> " + f.payload));
@@ -190,6 +193,27 @@ async function mainPath(t, pages, errors, notes, wires) {
     await phone.getByText("Олена П.").click();
     await button(phone, "Це я");
     await phone.getByText("чекаємо початку").waitFor();
+    // A second learner whose phone cannot open a direct channel: everything
+    // goes through the meeting point, which the test can cut off.
+    const cut = { on: false, open: new Set() };
+    const phone2 = await open(
+      { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true },
+      null,
+      async (context) => {
+        await context.addInitScript(() => delete window.RTCPeerConnection);
+        await context.routeWebSocket(/\/api\/meet/, (ws) => {
+          if (cut.on) return ws.close();
+          ws.connectToServer();
+          cut.open.add(ws);
+          ws.onClose(() => cut.open.delete(ws));
+        });
+      },
+    );
+    await phone2.goto(link);
+    await button(phone2, "Перейти до списку");
+    await phone2.getByText("Іван К.").click();
+    await button(phone2, "Це я");
+    await phone2.getByText("чекаємо початку").waitFor();
 
     await button(teacher, "Почати для всіх");
     await phone.getByText("питання 1 з 3").waitFor({ timeout: 20000 });
@@ -223,6 +247,59 @@ async function mainPath(t, pages, errors, notes, wires) {
       .locator(".notice-all")
       .getByRole("button", { name: "Закрити" })
       .click();
+    // The teacher switches to another tab (a video call, a messenger): the
+    // class goes on. FIASKO_LONG=1 keeps it in the background for six minutes,
+    // past the point where Chrome slows down background tabs.
+    const long = process.env.FIASKO_LONG === "1";
+    const elsewhere = await teacher.context().newPage();
+    await elsewhere.goto(origin + "/");
+    await elsewhere.bringToFront();
+    const hidden = await teacher.evaluate(() => document.visibilityState);
+    console.log("teacher tab in background: " + hidden);
+    const saved2 = () =>
+      phone2.getByText("збережено ✓").waitFor({ timeout: 60000 });
+    const answer2 = async () => {
+      const area = phone2.locator("textarea");
+      if (await area.count()) return area.fill("Відповідь у фоні");
+      if (await phone2.locator(".grid-answer").count())
+        return phone2
+          .locator(".grid-answer tbody tr:nth-child(1) button")
+          .first()
+          .click();
+      await phone2.getByText("1647", { exact: true }).click();
+    };
+    const next2 = phone2.getByRole("button", { name: "Далі", exact: true });
+    await phone2.getByText("питання 1 з 3").waitFor({ timeout: 20000 });
+    await answer2();
+    await saved2();
+    if (long) {
+      for (let minute = 0; minute < 6; minute++) {
+        await phone2.waitForTimeout(60000);
+        // Each minute the learner's page asks the class again.
+        await phone2.getByText("збережено ✓").waitFor();
+      }
+      await next2.click();
+      await phone2.getByText("питання 2 з 3").waitFor();
+      await answer2();
+      await saved2();
+    } else await next2.click();
+    // The connection drops: the learner keeps working, answers wait on the
+    // phone and arrive when the connection is back.
+    cut.on = true;
+    for (const ws of cut.open) await ws.close();
+    if (!long) await phone2.getByText("питання 2 з 3").waitFor();
+    else {
+      await next2.click();
+      await phone2.getByText("питання 3 з 3").waitFor();
+    }
+    await answer2();
+    await phone2
+      .getByText("Збережено на телефоні · чекає інтернету")
+      .waitFor({ timeout: 40000 });
+    await phone2.waitForTimeout(long ? 60000 : 15000);
+    cut.on = false;
+    await saved2();
+    await teacher.bringToFront();
     // Back and Next stay at the bottom of the phone screen.
     const next = phone.getByRole("button", { name: "Далі", exact: true });
     const box = await next.boundingBox();

@@ -343,6 +343,14 @@ function unsavedResults() {
     ),
   );
 }
+// Phones and tablets, iPads that call themselves a Mac included.
+function onPhoneOrTablet() {
+  return (
+    navigator.userAgentData?.mobile === true ||
+    /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+  );
+}
 // While a class runs, the screen stays on (where the browser allows).
 let wakeLock = null;
 async function keepAwake() {

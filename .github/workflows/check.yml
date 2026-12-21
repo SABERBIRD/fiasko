@@ -3,6 +3,14 @@ on:
   push:
     branches-ignore: [main]
   pull_request:
+  # By hand: "long" keeps the teacher's tab in the background for six
+  # minutes and cuts a learner's connection for one (browser.test.js).
+  workflow_dispatch:
+    inputs:
+      long:
+        description: "Long background and connection checks"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -23,4 +31,5 @@ jobs:
       - name: Test with local D1 and Chrome
         run: |
           export CHROMIUM="$(command -v google-chrome)"
+          export FIASKO_LONG="${{ inputs.long && '1' || '' }}"
           npm test
