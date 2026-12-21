@@ -672,7 +672,8 @@ routes.settings = async (ticket) => {
           "вихід",
           4,
           button("Вийти", async () => {
-            await api("session", "DELETE");
+            await api("session", "DELETE").catch(() => {});
+            await forgetKeys();
             login();
           }),
         ),

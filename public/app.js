@@ -358,25 +358,84 @@ async function unlock(teacherKey) {
     keys = made.vault;
   }
 }
-function login() {
-  generation++;
+// ---- Keys remembered on this device (docs/encryption.md, "Staying signed in")
+// The unwrapped keys are non-extractable CryptoKeys kept in IndexedDB: this
+// page can use them after a reload, but no script can read them out.
+function keyStore(mode, fn) {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open("fiasko-teacher", 1);
+    req.onupgradeneeded = () => req.result.createObjectStore("keys");
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      const t = db.transaction("keys", mode);
+      const r = fn(t.objectStore("keys"));
+      t.oncomplete = () => {
+        db.close();
+        resolve(r.result);
+      };
+      t.onabort = () => {
+        db.close();
+        reject(t.error);
+      };
+    };
+  });
+}
+const rememberedKeys = () => keyStore("readonly", (s) => s.get("vault"));
+const rememberKeys = (v) => keyStore("readwrite", (s) => s.put(v, "vault"));
+const forgetKeys = () =>
+  keyStore("readwrite", (s) => s.delete("vault")).catch(() => {});
+async function enter() {
+  await loadStore();
+  say("");
+  paint(settings().theme ?? savedTheme());
+  go(location.hash || "#/tests");
+}
+async function login() {
+  const ticket = ++generation;
   keys = null;
   header();
+  // A remembered device opens straight away while its session lasts.
+  const saved = await rememberedKeys().catch(() => null);
+  if (ticket !== generation) return;
+  if (saved?.account && saved.privateKey) {
+    const res = await fetch("/api/teacher/session").catch(() => null);
+    if (ticket !== generation) return;
+    if (res?.ok) {
+      keys = saved;
+      try {
+        return await enter();
+      } catch (e) {
+        keys = null;
+        say(e.message);
+      }
+    }
+  }
   const password = field("", "password");
   password.autocomplete = "current-password";
+  const forget = field(false, "checkbox");
   const signIn = form(
     "Увійти",
     async () => {
       say("Відкриваємо зашифровані дані…");
-      await api("session", "POST", { proof: await keyProof(password.value) });
+      const remember = !forget.checked;
+      await api("session", "POST", {
+        proof: await keyProof(password.value),
+        remember,
+      });
       await unlock(password.value);
       password.value = "";
-      await loadStore();
-      say("");
-      paint(settings().theme ?? savedTheme());
-      go(location.hash || "#/tests");
+      if (remember) await rememberKeys(keys).catch(() => {});
+      else await forgetKeys();
+      await enter();
     },
     label("Ключ учителя", password),
+    h(
+      "label",
+      { class: "inline" },
+      forget,
+      "Не запам’ятовувати на цьому пристрої",
+    ),
   );
   signIn.classList.add("bare");
   const box = win(
@@ -384,7 +443,7 @@ function login() {
     1,
     signIn,
     muted(
-      "Дані зашифровані вашим ключем. Сервер не бачить ні питань, ні відповідей учнів. Якщо ключ загубити, дані не повернути.",
+      "Дані зашифровані вашим ключем. Сервер не бачить ні питань, ні відповідей учнів. Якщо ключ загубити, дані не повернути. На чужому комп’ютері поставте галочку, щоб ключ не лишився на ньому.",
     ),
   );
   box.style.cssText = "max-width: 28rem; margin: 2rem auto";

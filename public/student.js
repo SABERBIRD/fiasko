@@ -433,8 +433,14 @@ async function showReceipt(data) {
   clearPictures();
   clearInterval(remaining);
   clearInterval(network);
-  let counts = null;
-  if (data.summary && attemptKeyRaw)
+  // Counts come from the class room, or sealed by the teacher's page, or from
+  // this phone if it already showed them.
+  let saved = null;
+  try {
+    saved = JSON.parse(localStorage.getItem(storageKey) || "null");
+  } catch {}
+  let counts = data.counts ?? saved?.counts ?? null;
+  if (!counts && data.summary && attemptKeyRaw)
     try {
       counts = (
         await open(
@@ -508,9 +514,13 @@ async function showReceipt(data) {
       ),
     ),
   );
-  // The teacher's page sends the count of right answers a little later, if the
-  // test shows it. Ask a few times, slowly.
-  if (!data.summary && token && (data.polls ?? 0) < 20)
+  // Without counts yet (an older run, or the room lost them), the teacher's
+  // page may still send them a little later. Ask a few times, slowly.
+  if (counts && saved && !saved.counts)
+    try {
+      localStorage.setItem(storageKey, JSON.stringify({ ...saved, counts }));
+    } catch {}
+  if (!counts && token && (data.polls ?? 0) < 20)
     setTimeout(async () => {
       const next = await request("attempt", { token }).catch(() => null);
       if (next?.state === "done")
@@ -939,6 +949,17 @@ async function sealedDraft() {
   local.boxes = Object.fromEntries([...sealedAnswers]);
   return out;
 }
+// Choices for questions with a right answer; a written answer is sent only as
+// "answered", never its text (docs/encryption.md, "Counts for the learner").
+function scoreSheet() {
+  const sheet = {};
+  for (const [qid, value] of Object.entries(local.draft)) {
+    const type = bundle?.items[qid]?.type;
+    if (type === "written") sheet[qid] = String(value ?? "").trim() ? 1 : 0;
+    else if (type) sheet[qid] = value;
+  }
+  return sheet;
+}
 async function snapshot() {
   return {
     version: 3,
@@ -950,6 +971,8 @@ async function snapshot() {
     draft: await sealedDraft(),
     plain: JSON.stringify(local.draft),
     submit: local.intent === "submit",
+    // On handing in, the choices go along so the class room can count them.
+    score: local.intent ? scoreSheet() : undefined,
     seq: local.seq ?? 0,
   };
 }

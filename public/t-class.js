@@ -200,7 +200,12 @@ routes.class = async (ticket, id) => {
           button(
             "Почати для всіх",
             async () => {
-              await api("runs/" + id, "PATCH", { action: "start" });
+              // The answer key goes to the class room for this test only, so
+              // learners see their counts even when this screen is closed.
+              await api("runs/" + id, "PATCH", {
+                action: "start",
+                scoring: state.run.summary ? own.keys : undefined,
+              });
               await refresh();
               paint();
             },

@@ -149,8 +149,19 @@ test("a whole lesson is stored and delivered sealed, scored in the teacher's bro
   });
   const token = admitted.token;
   assert.equal((await call("attempt", { token })).data.state, "waiting");
+  // The teacher's page gives the room the answer key for this test only.
+  const ownAtStart = await kit.openTeacherRun(
+    vault,
+    (await teacher("runs/r1")).data,
+  );
   assert.equal(
-    (await teacher("runs/r1", { action: "start" }, "PATCH")).status,
+    (
+      await teacher(
+        "runs/r1",
+        { action: "start", scoring: ownAtStart.keys },
+        "PATCH",
+      )
+    ).status,
     200,
   );
   const view = (await call("attempt", { token, full: true })).data;
@@ -206,8 +217,20 @@ test("a whole lesson is stored and delivered sealed, scored in the teacher's bro
     furthest: 1,
     draft,
     submit: true,
+    score: { q1: ["b"], q2: 1 },
   });
   assert.equal(done.data.state, "done", done.data.error);
+  // The room counted the choices itself; no teacher page was open.
+  assert.deepEqual(done.data.counts, {
+    correct: 1,
+    incorrect: 0,
+    blank: 0,
+    pending: 1,
+  });
+  assert.deepEqual(
+    (await call("attempt", { token })).data.counts,
+    done.data.counts,
+  );
 
   // Teacher opens, scores, reviews and sends counts back.
   const run = (await teacher("runs/r1")).data;
@@ -333,6 +356,8 @@ test("a whole lesson is stored and delivered sealed, scored in the teacher's bro
   }
   for (const word of [...secretWords, "Олег", "9-А", "Козацтво"])
     assert.doesNotMatch(dump.join(" "), new RegExp(word), word);
+  // The answer key and the counts never leave the room.
+  assert.doesNotMatch(dump.join(" "), /scoring|room_scores|"correct"/);
 
   // After the retention period the history file goes; answers stay.
   const worker = await mf.getWorker();

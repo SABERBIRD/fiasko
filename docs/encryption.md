@@ -17,7 +17,27 @@ This overrides the account, password and recovery-phrase parts below where they 
 - `vault.js` (browser and Node tests): PBKDF2-HMAC-SHA256 600,000 rounds → HKDF → AES-256-GCM wrapping key; a random account key; an ECDH P-256 key pair whose private key is sealed with the account key; `seal`/`open` for JSON with associated data naming the record's place; `sealTo`/`openFrom` (ephemeral ECDH + HKDF + AES-GCM) for student devices; byte sealing for pictures; a 16-byte public key fingerprint.
 - Sign-in sends `{proof}` = SHA-256 of the trimmed key; the Worker compares it with `TEACHER_SHA256` and never receives the key.
 - `GET/PUT /api/teacher/vault` stores the wrapped keys once per owner (migration `0008_vault.sql`); a second `PUT` is refused.
-- The teacher app keeps the unwrapped keys in memory only. A reload asks for the key again; signing out forgets them.
+- ~~The teacher app keeps the unwrapped keys in memory only. A reload asks for the key again.~~ Replaced on 21 December 2026, see "Staying signed in".
+
+## Owner's decisions of 21 December 2026
+
+The owner found two consequences of stage 1 annoying (re-typing the key after every reload; learners seeing their counts only while the teacher's class screen is open) and chose both fixes below.
+
+### Staying signed in
+
+- After the key unwraps the vault, the account key and the private key are imported as **non-extractable** WebCrypto keys. They are kept in the browser's IndexedDB (`fiasko-teacher`), so a reload opens the cabinet straight away. A page can use these keys but no script can read them out.
+- The session cookie then lasts 30 days instead of 8 hours. When it ends, the key is asked once more.
+- The sign-in form has «Не запам’ятовувати на цьому пристрої» for shared computers: then nothing is kept and the session lasts 8 hours, as before. «Вийти» deletes the remembered keys and the session.
+- What this accepts: anyone who can use this browser profile can open the cabinet while the session lasts, like any "remember me" sign-in.
+
+### Counts for the learner
+
+- When the teacher presses «Почати для всіх», the teacher's page gives the class room the answer key of this run: for each question only its type, the right option ids, the weight and the point zone. Option ids are random and mean nothing without the sealed questions.
+- When a learner hands in (or the time runs out), the learner's page sends its choices along with the sealed answers: option ids and points; for written questions only "answered", never the text. The room scores them and returns the counts (right, wrong, to be checked by the teacher), so the learner sees them even when no teacher page is open. The phone keeps the counts so a reload shows them again.
+- The answer key and the counts stay in the class room only: never in D1 and never in the R2 files. The key is deleted when the teacher ends the test or when the time is over; the room's storage, counts included, is emptied when the run is archived.
+- The key is kept in the room's own storage rather than only in its memory, because Cloudflare clears a room's memory whenever the class is quiet for a few seconds; in memory alone it would be lost in the middle of the test.
+- What this accepts: while a test runs, the server knows the right answers and, at hand-in, which opaque options each learner picked, so it knows each learner's count. Questions, names, written text, the stored answers and grades stay sealed as before. The teacher still grades from the sealed answers; the room's counts are only what the learner sees (a learner who forges the choices fools only their own screen).
+- If the room has no key (a run started before this change), the teacher's page still sends sealed counts as before (flow 7).
 
 ## How others do it
 
@@ -72,5 +92,4 @@ The server still sees, because it must route and time things: account email, tha
 ## Decisions still open
 
 - Whether to support changing the teacher key (re-wrapping the account key with a new one).
-- Whether students get result counts only while the teacher's live view is open (as above) or the feature is dropped.
 - PBKDF2 only, or Argon2id through WebAssembly on the teacher side.

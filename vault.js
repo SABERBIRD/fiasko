@@ -95,12 +95,12 @@ async function aesDecrypt(key, box, aad) {
   }
 }
 
-export function importAesKey(raw) {
+export function importAesKey(raw, extractable = true) {
   return subtle.importKey(
     "raw",
     typeof raw === "string" ? fromBase64(raw) : raw,
     "AES-GCM",
-    true,
+    extractable,
     ["encrypt", "decrypt"],
   );
 }
@@ -225,12 +225,14 @@ export async function createVault(teacherKey) {
   };
   return {
     record,
-    vault: await vaultFrom(account.key, privatePkcs8, publicRaw),
+    vault: await vaultFrom(account.raw, privatePkcs8, publicRaw),
   };
 }
-async function vaultFrom(accountKey, privatePkcs8, publicRaw) {
+// Both keys are made non-extractable: a page can use them, never read them,
+// so they can be remembered on the device (app.js) without exposing them.
+async function vaultFrom(accountRaw, privatePkcs8, publicRaw) {
   return {
-    account: accountKey,
+    account: await importAesKey(accountRaw, false),
     privateKey: await subtle.importKey(
       "pkcs8",
       fromBase64(privatePkcs8),
@@ -259,7 +261,7 @@ export async function unlockVault(teacherKey, record) {
   }
   const account = await importAesKey(accountRaw);
   const privatePkcs8 = await open(account, record.privateKey, "private");
-  return vaultFrom(account, privatePkcs8, record.publicKey);
+  return vaultFrom(accountRaw, privatePkcs8, record.publicKey);
 }
 
 // Pictures: sealed in chunks of 16 KiB so a learner's page can open and show

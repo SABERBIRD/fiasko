@@ -105,6 +105,7 @@ The owner chose this option on 20 December 2026 after comparing it with keeping 
 - The nightly job deletes history files whose retention period (counted from the first archive) has passed and clears `run_index.history`; a room woken later does not write history again.
 - Browser marks across runs (only when the teacher turned them on) are `profile_seen` rows in D1; the per-run "same browser, different names" marks stay in the room.
 - Pictures: `media/<owner>/<id>` in R2 with a `media` row in D1; a learner continues a broken download from any byte with an R2 range read.
+- Counts for the learner (21 December 2026, encryption.md): the answer key the teacher's page sends with «Почати для всіх» and the counts the room computes live in room-only tables (`room_meta`, `room_scores`) that are never copied into the R2 files. The key is removed when the test ends.
 - Deploy (`scripts/deploy.js`) creates the `fiasko-files` bucket, binds `ROOMS` and `FILES` and adds the room class once (`rooms-v1`). It stops with a plain message if R2 is not turned on.
 
 ## Foundation storage

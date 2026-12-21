@@ -258,7 +258,10 @@ async function api(req, env, url) {
     ).first();
     requireValue(limit.attempts <= 10, "Спробуйте за хвилину.", 429);
     // The browser sends SHA-256 of the teacher key, never the key itself.
-    const hash = clean((await body()).proof, 64).toLowerCase();
+    const b = await body();
+    const hash = clean(b.proof, 64).toLowerCase();
+    // "Remember this device" keeps the session for 30 days, otherwise 8 hours.
+    const age = b.remember === true ? 2592000 : 28800;
     requireValue(/^[0-9a-f]{64}$/.test(hash), "Невірний ключ.", 401);
     requireValue(
       env.TEACHER_SHA256?.length === 64 &&
@@ -275,9 +278,9 @@ async function api(req, env, url) {
       "INSERT INTO sessions VALUES(?,?,?)",
       await digest(token),
       "pilot",
-      now + 28800000,
+      now + age * 1000,
     ).run();
-    return reply({}, 200, cookie(token, 28800));
+    return reply({}, 200, cookie(token, age));
   }
   const key = await digest(
     req.headers.get("Cookie")?.match(/(?:^|;\s*)__Host-teacher=([^;]+)/)?.[1] ||

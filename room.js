@@ -81,14 +81,19 @@ export class ClassRoom {
   schema() {
     const db = this.state.storage.sql;
     if (
-      db.exec("SELECT name FROM sqlite_master WHERE name='runs'").toArray()
+      !db.exec("SELECT name FROM sqlite_master WHERE name='runs'").toArray()
         .length
     )
-      return;
-    for (const statement of roomSchema.split(/\n\s*\n/))
-      if (statement.trim() && !statement.trim().startsWith("--"))
-        db.exec(statement);
-    db.exec("CREATE TABLE room_meta (key TEXT PRIMARY KEY, value)");
+      for (const statement of roomSchema.split(/\n\s*\n/))
+        if (statement.trim() && !statement.trim().startsWith("--"))
+          db.exec(statement);
+    // Room-only tables, never written to the R2 files.
+    db.exec(
+      "CREATE TABLE IF NOT EXISTS room_meta (key TEXT PRIMARY KEY, value)",
+    );
+    db.exec(
+      "CREATE TABLE IF NOT EXISTS room_scores (attempt TEXT PRIMARY KEY, counts TEXT NOT NULL)",
+    );
   }
   meta(key, value) {
     const db = this.state.storage.sql;
@@ -101,6 +106,9 @@ export class ClassRoom {
       key,
       value,
     );
+  }
+  forget(key) {
+    this.state.storage.sql.exec("DELETE FROM room_meta WHERE key=?", key);
   }
   changeCount() {
     return this.state.storage.sql.exec("SELECT total_changes() AS n").one().n;
@@ -214,6 +222,8 @@ export class ClassRoom {
     const now = Date.now();
     const row = await this.sql("SELECT * FROM runs").first();
     if (!row) return;
+    // The answer key is only for the time of the test.
+    if (this.over(row, now)) this.forget("scoring");
     const quiet = now - (this.meta("last") ?? 0) >= roomIdle;
     const sockets = this.state.getWebSockets().length;
     if (
@@ -384,7 +394,11 @@ export class ClassRoom {
       db = this.db;
     const body = async () => m.body;
     if (m.op === "join") return admission(sql, m.body, now, m.agent);
-    if (m.op === "attempt") return student(sql, m.body, now, db, m.agent);
+    if (m.op === "attempt")
+      return this.withCounts(
+        m.body,
+        await student(sql, m.body, now, db, m.agent),
+      );
     if (m.op === "create")
       return classroom({ sql, owner: m.owner, method: "POST", now, body, db });
     // Only reachable from the room's own namespace (tests); the Worker never
@@ -407,6 +421,9 @@ export class ClassRoom {
         db,
         attemptId: m.params?.attempt ?? null,
       });
+      if (res.ok && m.body?.action === "start" && m.body.scoring)
+        this.meta("scoring", JSON.stringify(answerKey(m.body.scoring)));
+      if (res.ok && m.body?.action === "close") this.forget("scoring");
       // Taking a late draft changes the answers, so the old grade goes.
       if (res.ok && m.body?.action === "resolve" && m.body.accept === true)
         await sql
@@ -431,6 +448,64 @@ export class ClassRoom {
       );
     if (m.op === "erase") return eraseSeats(sql, db, m.id, m.body.seats);
     throw reply({ error: "Не знайдено." }, 404);
+  }
+  // Counts for the learner (docs/encryption.md, "Counts for the learner"). On
+  // handing in, the page sends its choices for questions with a right answer:
+  // option ids and points, and only "answered" for written ones. The room
+  // scores them with the answer key the teacher's page gave it at the start.
+  // The sealed answers stay as they are; the teacher grades from those.
+  async withCounts(body, res) {
+    if (!res.ok || body.media) return res;
+    const data = await res
+      .clone()
+      .json()
+      .catch(() => null);
+    if (data?.state !== "done" || typeof body.token !== "string") return res;
+    const a = await this.sql(
+      "SELECT a.id,a.assignment,r.data FROM attempts a JOIN runs r ON r.id=a.run WHERE a.writer=? AND a.current=1",
+      await digest(clean(body.token)),
+    ).first();
+    if (!a) return res;
+    let row = await this.sql(
+      "SELECT counts FROM room_scores WHERE attempt=?",
+      a.id,
+    ).first();
+    const key = this.meta("scoring");
+    if (
+      !row &&
+      key &&
+      body.score &&
+      typeof body.score === "object" &&
+      JSON.parse(a.data).summary
+    ) {
+      const answers = JSON.parse(key);
+      const items = JSON.parse(a.assignment)
+        .filter((p) => answers[p.id])
+        .map((p) => ({ id: p.id, ...answers[p.id] }));
+      const sheet = {};
+      for (const q of items) {
+        const v = body.score[q.id];
+        if (q.type === "written") sheet[q.id] = v ? "answered" : null;
+        else if (q.type === "point")
+          sheet[q.id] =
+            v && Number.isFinite(v.x) && Number.isFinite(v.y)
+              ? { x: v.x, y: v.y }
+              : null;
+        else
+          sheet[q.id] = Array.isArray(v)
+            ? v.filter((x) => typeof x === "string").slice(0, 50)
+            : null;
+      }
+      const { counts } = score(items, sheet, {});
+      await this.sql(
+        "INSERT OR IGNORE INTO room_scores VALUES(?,?)",
+        a.id,
+        JSON.stringify(counts),
+      ).run();
+      row = { counts: JSON.stringify(counts) };
+    }
+    if (!row) return res;
+    return reply({ ...data, counts: JSON.parse(row.counts) });
   }
   // Who has a socket open and when each last sent anything (ping or message).
   presence() {
@@ -501,6 +576,42 @@ export class ClassRoom {
   webSocketError() {
     this.tellTeachers(this.presence());
   }
+}
+// The answer key the teacher's page gives the room at the start of a test:
+// per question only its type, right option ids, weight and point zone.
+function answerKey(input) {
+  requireValue(
+    input &&
+      typeof input === "object" &&
+      !Array.isArray(input) &&
+      Object.keys(input).length <= 1000 &&
+      JSON.stringify(input).length < 300000,
+    "Невірний ключ відповідей.",
+  );
+  const out = {};
+  for (const [id, q] of Object.entries(input)) {
+    requireValue(
+      q &&
+        ["single", "multiple", "written", "point"].includes(q.type) &&
+        (q.correct ?? []).every((x) => typeof x === "string"),
+      "Невірний ключ відповідей.",
+    );
+    out[id] = {
+      type: q.type,
+      correct: (q.correct ?? []).slice(0, 50),
+      weight: Number(q.weight) > 0 ? Number(q.weight) : 1,
+      zone:
+        q.zone && ["x", "y", "r"].every((k) => Number.isFinite(q.zone[k]))
+          ? {
+              x: q.zone.x,
+              y: q.zone.y,
+              r: q.zone.r,
+              aspect: Number(q.zone.aspect) || 1,
+            }
+          : undefined,
+    };
+  }
+  return out;
 }
 // The Worker's way into a room. The room's name is the run id.
 function roomOf(env, run) {

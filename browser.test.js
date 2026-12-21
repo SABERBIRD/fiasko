@@ -49,6 +49,9 @@ test(
     await teacher.getByLabel("Ключ учителя").fill(key);
     await button(teacher, "Увійти");
     await teacher.getByText("Мої тести").first().waitFor();
+    // The key is remembered on this device: a reload opens straight away.
+    await teacher.reload();
+    await teacher.getByText("Мої тести").first().waitFor();
 
     await teacher.evaluate(() => (location.hash = "#/classes"));
     await button(teacher, "+ Створити клас");
@@ -101,11 +104,14 @@ test(
     await next.click();
     await phone.getByText("питання 2 з 2").waitFor();
     await answer();
+    // The teacher leaves the class screen: the room counts by itself.
+    await teacher.evaluate(() => (location.hash = "#/tests"));
     await button(phone, "Здати роботу");
     await phone
       .getByText("Роботу прийнято")
       .first()
       .waitFor({ timeout: 20000 });
+    await phone.getByText("перевірить учитель 1").waitFor();
 
     await teacher.evaluate(
       (hash) => (location.hash = hash.replace("#/class/", "#/results/")),
