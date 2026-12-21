@@ -8,7 +8,6 @@ test("Deploy twice, preserve data and reject an unrelated Worker", async (t) => 
   for (const [key, value] of Object.entries({
     CLOUDFLARE_ACCOUNT_ID: "a".repeat(32),
     CLOUDFLARE_API_TOKEN: "fixture",
-    TEACHER_SHA256: "b".repeat(64),
     GITHUB_STEP_SUMMARY: "",
   })) {
     const old = process.env[key];
@@ -20,7 +19,6 @@ test("Deploy twice, preserve data and reject an unrelated Worker", async (t) => 
   }
   let worker,
     database,
-    bucket,
     uploads = 0;
   t.mock.method(globalThis, "fetch", async (url, init) => {
     const { pathname, hostname } = new URL(url);
@@ -28,7 +26,7 @@ test("Deploy twice, preserve data and reject an unrelated Worker", async (t) => 
       assert.equal(init.headers, undefined);
       return pathname === "/teacher"
         ? new Response("/app.js")
-        : new Response("", { status: 401 });
+        : Response.json({ iceServers: [] });
     }
     assert.equal(hostname, "api.cloudflare.com");
     const path = pathname.split(process.env.CLOUDFLARE_ACCOUNT_ID)[1];
@@ -45,13 +43,6 @@ test("Deploy twice, preserve data and reject an unrelated Worker", async (t) => 
           return ok(database);
         }
         return ok(database ? [database] : []);
-      case "/r2/buckets":
-        if (init.method === "POST") {
-          assert.equal(bucket, undefined);
-          bucket = JSON.parse(init.body);
-          return ok(bucket);
-        }
-        return ok({ buckets: bucket ? [bucket] : [] });
       case "/d1/database/fixture/query": {
         const { sql } = JSON.parse(init.body);
         const results = sql.startsWith("SELECT")
@@ -62,17 +53,16 @@ test("Deploy twice, preserve data and reject an unrelated Worker", async (t) => 
       case "/workers/scripts/fiasko": {
         const meta = JSON.parse(init.body.get("metadata"));
         assert.equal(meta.bindings[0].id, database.uuid);
-        assert.equal(meta.bindings[1].type, "secret_text");
         assert.ok(init.body.get(meta.main_module).size > 0);
+        // Only the meeting points; no teacher secret, no file storage.
         assert.deepEqual(
-          meta.bindings.slice(2).map((b) => b.name),
-          ["ROOMS", "FILES"],
+          meta.bindings.map((b) => b.name),
+          ["DB", "MEET"],
         );
-        assert.equal(meta.bindings[3].bucket_name, bucket.name);
-        // The room class is created once; later uploads carry no migration.
+        // The meeting class is created once; later uploads carry no migration.
         if (worker?.migration_tag) assert.equal(meta.migrations, undefined);
         else
-          assert.deepEqual(meta.migrations.new_sqlite_classes, ["ClassRoom"]);
+          assert.deepEqual(meta.migrations.new_sqlite_classes, ["Meeting"]);
         worker = {
           id: "fiasko",
           tags: meta.tags,

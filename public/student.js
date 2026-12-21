@@ -33,107 +33,31 @@ const timer = h("span", {
 });
 const sealedAnswers = new Map(); // qid -> {json, box}
 
-// ---- One WebSocket to the class (room.js), HTTP as the fallback ----
-const channel = {
-  ws: null,
-  open: false,
-  retry: 0,
-  tries: 0,
-  ping: 0,
-  id: 0,
-  waiting: new Map(),
-};
-function connect() {
-  if (stopped || !token || channel.ws || channel.retry || !window.WebSocket)
-    return;
-  let ws;
-  try {
-    ws = new WebSocket(
-      location.origin.replace(/^http/, "ws") + "/api/attempt/socket",
-      ["fiasko", token],
-    );
-  } catch {
-    return;
-  }
-  channel.ws = ws;
-  ws.onopen = () => {
-    channel.open = true;
-    channel.tries = 0;
-    channel.ping = setInterval(
-      () => ws.readyState === 1 && ws.send("ping"),
-      45000,
-    );
-    sync();
-  };
-  ws.onmessage = (e) => {
-    if (e.data === "pong") return;
-    let m;
-    try {
-      m = JSON.parse(e.data);
-    } catch {
-      return;
-    }
-    if (m.t === "reply") channel.waiting.get(m.id)?.(m);
-    else if (m.t === "poke") schedule(0);
-  };
-  ws.onclose = () => {
-    clearInterval(channel.ping);
-    Object.assign(channel, { ws: null, open: false });
-    for (const done of [...channel.waiting.values()]) done(null);
-    if (stopped) return;
-    channel.tries++;
-    const wait =
-      Math.min(30000, 1000 * 2 ** Math.min(channel.tries, 5)) *
-      (0.5 + Math.random());
-    channel.retry = setTimeout(() => {
-      channel.retry = 0;
-      connect();
-    }, wait);
-  };
-}
-function viaLink(data) {
-  return new Promise((resolve) => {
-    const id = ++channel.id;
-    const t = setTimeout(() => done(null), 12000);
-    function done(m) {
-      clearTimeout(t);
-      channel.waiting.delete(id);
-      resolve(m);
-    }
-    channel.waiting.set(id, done);
-    try {
-      channel.ws.send(JSON.stringify({ t: "request", id, body: data }));
-    } catch {
-      done(null);
-    }
-  });
-}
+// ---- The link to the teacher's page (link.js, docs/local-first.md) ----
+// The class runs on the teacher's device. The page meets it at the class
+// link's meeting point and talks to it directly when the network allows.
+const channel = guestLink(link, {
+  onpoke: () => schedule(0),
+  onstate: (on) => {
+    if (on && !stopped) schedule(0);
+  },
+});
 async function request(route, data) {
-  if (route === "attempt" && channel.open && !data.media) {
-    const m = await viaLink(data);
-    if (m) {
-      if (m.status >= 400)
-        throw Object.assign(Error(m.data?.error), { code: m.status });
-      return m.data;
-    }
-  }
-  let res;
+  let m;
   try {
-    res = await fetch("/api/" + route, {
-      method: "POST",
-      body: JSON.stringify(data),
-      credentials: "omit",
-      signal: timeoutSignal(15000),
-    });
+    m = await channel.request(route, data, data.media ? 30000 : 15000);
   } catch {
-    throw Error("Немає зв’язку. Дані ще не отримано.");
+    throw Error(
+      channel.host
+        ? "Немає зв’язку. Дані ще не отримано."
+        : "Комп’ютер учителя зараз не на зв’язку. Відповіді збережено на телефоні.",
+    );
   }
-  const result = await res.json().catch(() => ({}));
-  if (!res.ok)
-    throw Object.assign(Error(result.error || "Помилка сервера."), {
-      code: res.status,
+  if (m.status >= 400)
+    throw Object.assign(Error(m.data?.error || "Помилка на комп’ютері вчителя."), {
+      code: m.status,
     });
-  return result;
+  return m.data;
 }
 
 // ---- Local storage on the device ----
@@ -259,15 +183,10 @@ async function studentBytes(id, from) {
       bytes: have.subarray(from),
       total: pictureTotal.get(id) ?? Infinity,
     };
-  const res = await fetch("/api/attempt", {
-    method: "POST",
-    credentials: "omit",
-    body: JSON.stringify({ token, media: id, from: have.length }),
-    signal: timeoutSignal(30000),
-  });
-  if (!res.ok) throw Error("Зображення недоступне.");
-  const total = +res.headers.get("X-Total-Length");
-  const part = new Uint8Array(await res.arrayBuffer());
+  const got = await request("attempt", { token, media: id, from: have.length });
+  if (typeof got.b64 !== "string") throw Error("Зображення недоступне.");
+  const total = +got.total;
+  const part = Uint8Array.from(atob(got.b64), (c) => c.charCodeAt(0));
   const all = new Uint8Array(have.length + part.length);
   all.set(have);
   all.set(part, have.length);
@@ -1091,7 +1010,6 @@ async function sync() {
   busy = true;
   clearTimeout(network);
   firstUnsent = 0;
-  connect();
   try {
     if (local && publicKey && !local.pending && (dirty || local.intent)) {
       local.pending = await snapshot();
@@ -1158,7 +1076,7 @@ async function sync() {
     if (!card && !view) say("Надсилання не підтверджено. " + e.message);
     if (e.code === 403 || e.code === 409) {
       stopped = true;
-      channel.ws?.close();
+      channel.close();
       await clearPictures();
       say(e.message + " Зміни не підтверджено.");
     }
@@ -1166,13 +1084,9 @@ async function sync() {
     busy = false;
     const delay = failures
       ? Math.min(60000, 1000 * 2 ** Math.min(failures - 1, 6))
-      : channel.open
-        ? card
-          ? 180000
-          : 60000
-        : card
-          ? 15000
-          : 5000;
+      : card
+        ? 180000
+        : 60000;
     schedule(followUp ? 0 : delay);
     followUp = false;
   }

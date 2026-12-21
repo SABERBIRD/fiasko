@@ -11,5 +11,8 @@
     "miniflare": "^4.20260730.0",
     "playwright-core": "^1.66.1",
     "prettier": "^3.10.3"
+  },
+  "dependencies": {
+    "@sqlite.org/sqlite-wasm": "3.55.0-build1"
   }
 }

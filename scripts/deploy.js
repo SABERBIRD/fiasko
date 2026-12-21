@@ -4,17 +4,15 @@ import { setTimeout as delay } from "node:timers/promises";
 const {
   CLOUDFLARE_ACCOUNT_ID: account,
   CLOUDFLARE_API_TOKEN: token,
-  TEACHER_SHA256: hash,
+  TURN_KEY_ID: turnId,
+  TURN_KEY_TOKEN: turnToken,
 } = process.env;
-const missing = [
-  "CLOUDFLARE_ACCOUNT_ID",
-  "CLOUDFLARE_API_TOKEN",
-  "TEACHER_SHA256",
-].filter((name) => !process.env[name]);
+const missing = ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"].filter(
+  (name) => !process.env[name],
+);
 if (missing.length)
   throw Error("Missing GitHub Actions secrets: " + missing.join(", "));
-if (!/^[a-f0-9]{32}$/i.test(account) || !/^[a-f0-9]{64}$/.test(hash))
-  throw Error("Invalid account ID or teacher digest");
+if (!/^[a-f0-9]{32}$/i.test(account)) throw Error("Invalid account ID");
 const worker = "fiasko",
   database = "fiasko-production",
   tag = "fiasko-github-main";
@@ -85,30 +83,20 @@ for (const file of files.slice(applied.length)) {
       "');",
   );
 }
-// Finished runs are saved as files in R2 (docs/architecture.md, "Storage").
-// R2 has to be turned on once in the Cloudflare dashboard before this works.
-const bucket = "fiasko-files";
-let buckets;
-try {
-  buckets = (await api("/r2/buckets")).buckets ?? [];
-} catch (e) {
-  throw Error(
-    "R2 is not turned on for this Cloudflare account. Open the Cloudflare dashboard, R2 Object Storage, and turn it on, then run the deploy again. (" +
-      e.message +
-      ")",
-  );
-}
-if (!buckets.some((b) => b.name === bucket))
-  await api("/r2/buckets", "POST", { name: bucket });
-// One Durable Object class (the class room) with its own SQLite storage.
-const roomsTag = "rooms-v1";
+// Since 21 December 2026 classes run on the teacher's device
+// (docs/local-first.md). Cloudflare keeps the static site, the meeting
+// points (Durable Object "Meeting") and D1 for the agent trap's counters.
+const meetTag = "meet-v1";
 const migrations =
-  existing?.migration_tag === roomsTag
+  existing?.migration_tag === meetTag
     ? undefined
     : {
         ...(existing?.migration_tag ? { old_tag: existing.migration_tag } : {}),
-        new_tag: roomsTag,
-        new_sqlite_classes: ["ClassRoom"],
+        new_tag: meetTag,
+        new_sqlite_classes: ["Meeting"],
+        ...(existing?.migration_tag === "rooms-v1"
+          ? { deleted_classes: ["ClassRoom"] }
+          : {}),
       };
 const form = new FormData();
 form.set(
@@ -119,13 +107,14 @@ form.set(
     tags: [tag],
     bindings: [
       { name: "DB", type: "d1", id: db.uuid },
-      { name: "TEACHER_SHA256", type: "secret_text", text: hash },
-      {
-        name: "ROOMS",
-        type: "durable_object_namespace",
-        class_name: "ClassRoom",
-      },
-      { name: "FILES", type: "r2_bucket", bucket_name: bucket },
+      { name: "MEET", type: "durable_object_namespace", class_name: "Meeting" },
+      // Cloudflare's TURN relay, when the owner has added these secrets.
+      ...(turnId && turnToken
+        ? [
+            { name: "TURN_KEY_ID", type: "secret_text", text: turnId },
+            { name: "TURN_KEY_TOKEN", type: "secret_text", text: turnToken },
+          ]
+        : []),
     ],
     ...(migrations ? { migrations } : {}),
   }),
@@ -136,7 +125,7 @@ form.set(
   "worker.mjs",
 );
 await api(script, "PUT", form);
-await api(script + "/schedules", "PUT", [{ cron: "0 2 * * *" }]);
+await api(script + "/schedules", "PUT", []);
 await api(script + "/subdomain", "POST", {
   enabled: true,
   previews_enabled: false,
@@ -153,7 +142,7 @@ for (let i = 0; i < 18; i++) {
   if (
     home?.status === 200 &&
     (await home.text()).includes("/app.js") &&
-    (await check("/api/teacher/classes"))?.status === 401
+    (await check("/api/ice"))?.status === 200
   ) {
     if (process.env.GITHUB_STEP_SUMMARY)
       appendFileSync(

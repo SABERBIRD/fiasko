@@ -22,8 +22,49 @@ const prompts = readFileSync("docs/exchange.md", "utf8")
   .filter((l) => l.startsWith("> "))
   .map((l) => l.slice(2));
 const page = readFileSync("public/app.js", "utf8");
+// The teacher's "server" (docs/local-first.md): the code that ran on
+// Cloudflare until 21 December 2026, now run in the teacher's browser on
+// SQLite. One closed scope, so its names never meet the page's.
+const migrations = readdirSync("migrations")
+  .filter((f) => /^\d{4}_[a-z_]+\.sql$/.test(f))
+  .sort()
+  .map((f) => readFileSync("migrations/" + f, "utf8"))
+  .join("\n");
+const serverFiles = [
+  "local/sqlite.js",
+  "media.js",
+  "attempt.js",
+  "classroom.js",
+  "delivery.js",
+  "privacy.js",
+  "metrics.js",
+  "dashboard.js",
+  "replay-api.js",
+  "room.js",
+  "local/api.js",
+  "local/env.js",
+  "link.js",
+  "local/host.js",
+  "local/server.js",
+];
+const serverBody =
+  "const roomSchema=" +
+  JSON.stringify(readFileSync("migrations/room.sql", "utf8")) +
+  ";\nconst homeSchema=" +
+  JSON.stringify(migrations) +
+  ";\n" +
+  serverFiles
+    .map((f) => plain(f).replaceAll("export class ", "class "))
+    .join("\n");
+writeFileSync(
+  "dist/local.mjs",
+  serverBody + "\nexport { localServer, localEnv, openDatabase, teacherApi, guestLink, framer };\n",
+);
 assets["/app.js"][1] = [
   plain("vault.js"),
+  "const LocalServer = (() => {\n" +
+    serverBody +
+    "\nreturn { localServer };\n})();",
   page,
   ...[
     "selection.js",
@@ -42,6 +83,7 @@ assets["/app.js"][1] = [
     "public/t-results.js",
     "public/t-replay.js",
     "public/t-library.js",
+    "public/t-store.js",
   ].map((f) => readFileSync(f, "utf8")),
   "login();",
 ].join("\n");
@@ -103,6 +145,7 @@ assets["/student.js"] = [
     page.split("\nasync function api(")[0],
     plain("attempt.js"),
     plain("sealing.js"),
+    plain("link.js"),
     readFileSync("public/student.js", "utf8"),
   ].join("\n"),
 ];
@@ -115,6 +158,23 @@ for (const file of readdirSync("public/fonts").filter((f) =>
     readFileSync("public/fonts/" + file).toString("base64"),
     "base64",
   ];
+// SQLite for the teacher's page: the engine and its WebAssembly binary.
+const sqliteDir = "node_modules/@sqlite.org/sqlite-wasm/dist/";
+const sqliteGlue = readdirSync(sqliteDir).find((f) =>
+  f.startsWith("sqlite3-bundler-friendly-"),
+);
+assets["/sqlite3.mjs"] = [
+  "text/javascript",
+  readFileSync(sqliteDir + sqliteGlue, "utf8"),
+];
+assets["/sqlite3.wasm"] = [
+  "application/wasm",
+  readFileSync(sqliteDir + "sqlite3.wasm").toString("base64"),
+  "base64",
+];
+// The teacher's page compiles WebAssembly; nothing else may run code.
+assets["/teacher"][3] =
+  "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' blob: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 const shellVersion = createHash("sha256")
   .update(JSON.stringify(assets))
   .digest("hex")
@@ -130,23 +190,8 @@ writeFileSync(
   "dist/worker.mjs",
   "const assets=" +
     JSON.stringify(assets) +
-    ";\nconst roomSchema=" +
-    JSON.stringify(readFileSync("migrations/room.sql", "utf8")) +
     ";\n" +
-    [
-      "media.js",
-      "attempt.js",
-      "classroom.js",
-      "delivery.js",
-      "privacy.js",
-      "metrics.js",
-      "dashboard.js",
-      "replay-api.js",
-      "room.js",
-      "worker.js",
-    ]
-      .map((f) =>
-        readFileSync(f, "utf8").replaceAll("export function ", "function "),
-      )
+    ["meet.js", "worker.js"]
+      .map((f) => readFileSync(f, "utf8"))
       .join("\n"),
 );

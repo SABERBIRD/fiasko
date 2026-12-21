@@ -1,14 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { randomBytes, createHash } from "node:crypto";
-import { start } from "./dev.js";
+import { classroom } from "./localkit.js";
 import { sealedLesson } from "./fixture.js";
 
 test("bare public pages and refusing self-announced AI agents", async (t) => {
-  const password = randomBytes(32).toString("hex");
-  const mf = await start(password);
-  t.after(() => mf.dispose());
-  const { origin } = await mf.ready;
+  const c = await classroom(t);
+  const { origin, site } = c;
 
   const home = await fetch(origin + "/");
   const html = await home.text();
@@ -20,9 +17,20 @@ test("bare public pages and refusing self-announced AI agents", async (t) => {
     await (await fetch(origin + "/robots.txt")).text(),
     /Disallow: \//,
   );
+  // Nothing about teachers or classes is on the site any more.
   const api = await fetch(origin + "/api/teacher/classes");
-  assert.equal(api.status, 401);
+  assert.equal(api.status, 404);
   assert.equal(api.headers.get("x-robots-tag"), "noindex, nofollow");
+  // The meeting point accepts only pages of this site.
+  const foreign = await new Promise((resolve) => {
+    const ws = new globalThis.__BaseWebSocket(
+      origin.replace("http", "ws") + "/api/meet?room=" + "a".repeat(64) + "&role=guest",
+      { headers: { origin: "https://evil.example" } },
+    );
+    ws.onopen = () => (ws.close(), resolve("open"));
+    ws.onerror = () => resolve("refused");
+  });
+  assert.equal(foreign, "refused");
 
   const agentPage = await fetch(origin + "/join", {
     headers: { "Signature-Agent": '"https://chatgpt.com"' },
@@ -31,29 +39,11 @@ test("bare public pages and refusing self-announced AI agents", async (t) => {
   assert.match(await agentPage.text(), /ШІ-агента/);
   assert.equal((await fetch(origin + "/join")).status, 200);
 
-  const login = await fetch(origin + "/api/teacher/session", {
-    method: "POST",
-    headers: { origin },
-    body: JSON.stringify({
-      proof: createHash("sha256").update(password).digest("hex"),
-    }),
-  });
-  const cookie = login.headers.get("set-cookie").split(";")[0];
-  const write = async (path, b, method = "POST") => {
-    const res = await fetch(origin + "/api/teacher/" + path, {
-      method,
-      headers: { origin, cookie },
-      body: JSON.stringify(b),
-    });
-    const data = await res.json();
-    assert.ok(res.ok, path + " " + data.error);
-    return data;
-  };
-  const { id, link, seat, key } = await sealedLesson(origin, cookie, password);
+  const { id, link, seat, key } = await sealedLesson(site);
   const join = (b, headers = {}) =>
-    fetch(origin + "/api/join", {
+    site("/api/join", {
       method: "POST",
-      headers: { origin, ...headers },
+      headers,
       body: JSON.stringify({ link, ...b }),
     });
   const refused = await join(
@@ -65,10 +55,10 @@ test("bare public pages and refusing self-announced AI agents", async (t) => {
   const { token } = await (await join({ seat, key })).json();
   assert.ok(token);
   const attempt = (headers = {}) =>
-    fetch(origin + "/api/attempt", {
+    site("/api/attempt", {
       method: "POST",
-      headers: { origin, ...headers },
-      body: JSON.stringify({ token }),
+      headers,
+      body: JSON.stringify({ link, token }),
     });
   assert.equal((await attempt()).status, 200);
   assert.equal(
@@ -76,17 +66,14 @@ test("bare public pages and refusing self-announced AI agents", async (t) => {
     403,
   );
   const changes = await (
-    await fetch(origin + "/api/teacher/runs/" + id + "/changes?after=0", {
-      headers: { cookie },
-    })
+    await site("/api/teacher/runs/" + id + "/changes?after=0")
   ).json();
   assert.deepEqual(
     changes.agents.map((x) => x.seat),
     [seat, seat],
   );
-  const missing = await join(
-    { link: "missing" },
-    { "User-Agent": "ChatGPT-User" },
-  );
-  assert.equal(missing.status, 404);
+  // A link that was never made finds no teacher; the page keeps waiting.
+  const lone = c.learner("missing");
+  await assert.rejects(lone.request("join", { link: "missing" }, 1500));
+  assert.equal(lone.host, false);
 });
