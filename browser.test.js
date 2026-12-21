@@ -256,12 +256,20 @@ async function mainPath(t, pages, errors, notes, wires) {
     // class goes on. FIASKO_LONG=1 keeps it in the background for six minutes,
     // past the point where Chrome slows down background tabs.
     const long = process.env.FIASKO_LONG === "1";
-    const elsewhere = await teacher.context().newPage();
-    await elsewhere.goto(origin + "/");
-    await elsewhere.bringToFront();
+    // The teacher's window is minimised, as when switching to another
+    // program; Chrome then treats the page as hidden.
+    const cdp = await teacher.context().newCDPSession(teacher);
+    const { windowId } = await cdp.send("Browser.getWindowForTarget");
+    const windowState = (state) =>
+      cdp.send("Browser.setWindowBounds", {
+        windowId,
+        bounds: { windowState: state },
+      });
+    await windowState("minimized");
+    await teacher.waitForTimeout(500);
     const hidden = await teacher.evaluate(() => document.visibilityState);
     console.log("teacher tab in background: " + hidden);
-    if (long) assert.equal(hidden, "hidden");
+    assert.equal(hidden, "hidden");
     const saved2 = () =>
       phone2.getByText("збережено ✓").waitFor({ timeout: 60000 });
     const answer2 = async () => {
@@ -305,6 +313,7 @@ async function mainPath(t, pages, errors, notes, wires) {
     await phone2.waitForTimeout(long ? 60000 : 15000);
     cut.on = false;
     await saved2();
+    await windowState("normal");
     await teacher.bringToFront();
     // Back and Next stay at the bottom of the phone screen.
     const next = phone.getByRole("button", { name: "Далі", exact: true });
