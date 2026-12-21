@@ -1,6 +1,7 @@
 import "./build.js";
 import { Miniflare } from "miniflare";
 import { readFileSync } from "node:fs";
+import { workerFirst, assetConfig } from "./site.js";
 // The site as Cloudflare runs it: static pages, meeting points and the
 // agent trap's counters. Classes themselves run in the teacher's browser.
 export async function start(persist = false) {
@@ -8,6 +9,14 @@ export async function start(persist = false) {
     modules: true,
     scriptPath: "dist/worker.mjs",
     compatibilityDate: "2025-09-01",
+    assets: {
+      directory: "dist/site",
+      routerConfig: {
+        has_user_worker: true,
+        static_routing: { user_worker: workerFirst },
+      },
+      assetConfig,
+    },
     host: "127.0.0.1",
     port: 0,
     d1Databases: ["DB"],

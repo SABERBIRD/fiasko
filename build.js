@@ -5,6 +5,7 @@ import {
   renameSync,
   mkdirSync,
   readdirSync,
+  rmSync,
 } from "node:fs";
 // Test files build in parallel: each output appears whole or not at all.
 function writeFileSync(path, text) {
@@ -200,10 +201,57 @@ assets["/offline.js"] = [
     shellVersion,
   ),
 ];
+// Static files (docs/architecture.md, «Static files outside the daily
+// limit»): Cloudflare serves them itself, free and not counted in the Worker's
+// 100,000 requests a day. Only the pages that need code stay in the Worker:
+// /join refuses self-announced AI agents, /play counts the agent game's opens.
+const workerPaths = new Set(["/join", "/play"]);
+const fileOf = (path) =>
+  path === "/"
+    ? "index.html"
+    : path === "/teacher"
+      ? "teacher.html"
+      : path.slice(1);
+const defaultPolicy =
+  "default-src 'self'; img-src 'self' blob: data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+const site = "dist/site/";
+// Parallel test builds share this folder: each file is replaced whole, and
+// only files that no longer belong to the site are removed at the end.
+mkdirSync(site + "fonts", { recursive: true });
+const written = new Set(["_headers"]);
+const rules = ["/*", "  X-Robots-Tag: noindex, nofollow"];
+for (const [path, [, body, kind, policy]] of Object.entries(assets)) {
+  if (workerPaths.has(path)) continue;
+  if (kind === "base64") {
+    writeFileSync(site + fileOf(path), Buffer.from(body, "base64"));
+    written.add(fileOf(path));
+    rules.push(path, "  Cache-Control: public, max-age=604800");
+  } else {
+    writeFileSync(site + fileOf(path), body);
+    written.add(fileOf(path));
+    rules.push(
+      path,
+      "  Referrer-Policy: no-referrer",
+      "  Content-Security-Policy: " + (policy ?? defaultPolicy),
+    );
+  }
+}
+writeFileSync(site + "_headers", rules.join("\n") + "\n");
+for (const f of readdirSync(site, { recursive: true, withFileTypes: true }))
+  if (f.isFile() && !f.name.includes(".tmp")) {
+    const rel = (f.parentPath + "/" + f.name)
+      .slice(site.length)
+      .replace(/^\/+/, "");
+    if (!written.has(rel)) rmSync(site + rel, { force: true });
+  }
 writeFileSync(
   "dist/worker.mjs",
   "const assets=" +
-    JSON.stringify(assets) +
+    JSON.stringify(
+      Object.fromEntries(
+        Object.entries(assets).filter(([path]) => workerPaths.has(path)),
+      ),
+    ) +
     ";\n" +
     ["meet.js", "worker.js"].map((f) => readFileSync(f, "utf8")).join("\n"),
 );

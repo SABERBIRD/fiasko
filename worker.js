@@ -1,18 +1,10 @@
 /* The build prepends the static assets map. */
 // Since 21 December 2026 the class runs on the teacher's own device
-// (docs/local-first.md). The Worker only serves the site, introduces learners'
-// pages to the teacher's page (meet.js) and hands out connection settings.
+// (docs/local-first.md). Cloudflare serves the site's files itself (dist/site,
+// not counted in the daily limit, see site.js). The Worker serves only /join
+// and /play, introduces learners' pages to the teacher's page (meet.js) and
+// hands out connection settings.
 const robots = { "X-Robots-Tag": "noindex, nofollow" };
-// Decoded once per isolate: fonts and the database engine are served often.
-const decoded = new Map();
-function binaryAsset(path, base64) {
-  if (!decoded.has(path))
-    decoded.set(
-      path,
-      Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)),
-    );
-  return decoded.get(path);
-}
 const reply = (data, status = 200, headers = {}) =>
   Response.json(data, {
     status,
@@ -101,14 +93,6 @@ export default {
       return new Response(agentMessage, {
         status: 403,
         headers: { ...robots, "Content-Type": "text/plain; charset=utf-8" },
-      });
-    if (asset && req.method === "GET" && asset[2] === "base64")
-      return new Response(binaryAsset(url.pathname, asset[1]), {
-        headers: {
-          ...robots,
-          "Content-Type": asset[0],
-          "Cache-Control": "public, max-age=604800",
-        },
       });
     if (asset && req.method === "GET")
       return new Response(asset[1], {

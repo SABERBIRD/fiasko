@@ -19,7 +19,9 @@ test("Deploy twice, preserve data and reject an unrelated Worker", async (t) => 
   }
   let worker,
     database,
-    uploads = 0;
+    uploads = 0,
+    sentFiles = 0,
+    known = new Set();
   t.mock.method(globalThis, "fetch", async (url, init) => {
     const { pathname, hostname } = new URL(url);
     if (hostname === "fiasko.test.workers.dev") {
@@ -50,8 +52,34 @@ test("Deploy twice, preserve data and reject an unrelated Worker", async (t) => 
           : (db.exec(sql), []);
         return ok([{ success: true, results }]);
       }
+      // Static files: only files Cloudflare does not have yet are sent.
+      case "/workers/scripts/fiasko/assets-upload-session": {
+        const { manifest } = JSON.parse(init.body);
+        assert.ok(manifest["/index.html"] && manifest["/teacher.html"]);
+        assert.ok(manifest["/fonts/rubik-latin-400.woff2"]);
+        assert.equal(manifest["/_headers"], undefined);
+        assert.equal(manifest["/join"], undefined);
+        const fresh = Object.values(manifest)
+          .map((f) => f.hash)
+          .filter((h) => !known.has(h));
+        return fresh.length
+          ? ok({ jwt: "upload", buckets: [fresh] })
+          : ok({ jwt: "done-already", buckets: [] });
+      }
+      case "/workers/assets/upload": {
+        assert.equal(init.headers.Authorization, "Bearer upload");
+        for (const [hash, file] of init.body) {
+          assert.ok(file.type);
+          known.add(hash);
+          sentFiles++;
+        }
+        return ok({ jwt: "done" });
+      }
       case "/workers/scripts/fiasko": {
         const meta = JSON.parse(init.body.get("metadata"));
+        assert.equal(meta.assets.jwt, uploads ? "done-already" : "done");
+        assert.ok(meta.assets.config.run_worker_first.includes("/join"));
+        assert.match(meta.assets.config._headers, /Content-Security-Policy/);
         assert.equal(meta.bindings[0].id, database.uuid);
         assert.ok(init.body.get(meta.main_module).size > 0);
         // Only the meeting points; no teacher secret, no file storage.
@@ -91,4 +119,6 @@ test("Deploy twice, preserve data and reject an unrelated Worker", async (t) => 
     /already in use/,
   );
   assert.equal(uploads, 2);
+  // The second release sent no files again.
+  assert.equal(sentFiles, known.size);
 });

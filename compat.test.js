@@ -20,10 +20,7 @@ const unsupported = [
 
 // The built student page: crypto, shared logic and the page itself.
 function studentBundle() {
-  const s = readFileSync("dist/worker.mjs", "utf8");
-  return JSON.parse(s.slice("const assets=".length, s.indexOf(";\n")))[
-    "/student.js"
-  ][1];
+  return readFileSync("dist/site/student.js", "utf8");
 }
 function withoutGuards(source) {
   return source

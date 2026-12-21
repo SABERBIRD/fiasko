@@ -1,5 +1,8 @@
 import { readFileSync, readdirSync, appendFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { extname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { workerFirst, assetConfig } from "../site.js";
 
 const {
   CLOUDFLARE_ACCOUNT_ID: account,
@@ -98,6 +101,76 @@ const migrations =
           ? { deleted_classes: ["ClassRoom"] }
           : {}),
       };
+// Static files (docs/architecture.md, «Static files outside the daily
+// limit»): uploaded once per release and served by Cloudflare itself, free and
+// not counted in the Worker's daily requests. Unchanged files are not sent
+// again. _headers (security and cache headers) goes with the settings.
+const siteDir = "dist/site/";
+const types = {
+  html: "text/html; charset=utf-8",
+  js: "text/javascript; charset=utf-8",
+  mjs: "text/javascript; charset=utf-8",
+  css: "text/css; charset=utf-8",
+  txt: "text/plain; charset=utf-8",
+  woff2: "font/woff2",
+  wasm: "application/wasm",
+};
+const siteFiles = readdirSync(siteDir, { recursive: true, withFileTypes: true })
+  .filter((f) => f.isFile() && f.name !== "_headers")
+  .map((f) =>
+    (f.parentPath ?? f.path)
+      .slice(siteDir.length)
+      .concat("/", f.name)
+      .replace(/^\/+/, ""),
+  );
+const manifest = {};
+const byHash = {};
+for (const file of siteFiles) {
+  const bytes = readFileSync(siteDir + file);
+  const ext = extname(file).slice(1);
+  if (!types[ext]) throw Error("No content type for " + file);
+  const hash = createHash("sha256")
+    .update(bytes.toString("base64") + ext)
+    .digest("hex")
+    .slice(0, 32);
+  manifest["/" + file] = { hash, size: bytes.length };
+  byHash[hash] = { bytes, type: types[ext], file };
+}
+const session = await api(script + "/assets-upload-session", "POST", {
+  manifest,
+});
+let assetsJwt = session.jwt;
+for (const bucket of session.buckets ?? []) {
+  const parts = new FormData();
+  for (const hash of bucket)
+    parts.set(
+      hash,
+      new File([byHash[hash].bytes.toString("base64")], hash, {
+        type: byHash[hash].type,
+      }),
+    );
+  const res = await fetch(
+    "https://api.cloudflare.com/client/v4/accounts/" +
+      account +
+      "/workers/assets/upload?base64=true",
+    {
+      method: "POST",
+      body: parts,
+      headers: { Authorization: "Bearer " + session.jwt },
+      redirect: "error",
+    },
+  );
+  const data = await res.json();
+  if (!res.ok || !data.success)
+    throw Error("Static files upload failed (HTTP " + res.status + ")");
+  if (data.result?.jwt) assetsJwt = data.result.jwt;
+}
+console.log(
+  "Static files:",
+  siteFiles.length,
+  "sent:",
+  (session.buckets ?? []).flat().length,
+);
 const form = new FormData();
 form.set(
   "metadata",
@@ -117,6 +190,14 @@ form.set(
         : []),
     ],
     ...(migrations ? { migrations } : {}),
+    assets: {
+      jwt: assetsJwt,
+      config: {
+        ...assetConfig,
+        run_worker_first: workerFirst,
+        _headers: readFileSync(siteDir + "_headers", "utf8"),
+      },
+    },
   }),
 );
 form.set(
@@ -142,7 +223,9 @@ for (let i = 0; i < 18; i++) {
   if (
     home?.status === 200 &&
     (await home.text()).includes("/app.js") &&
-    (await check("/api/ice"))?.status === 200
+    (await check("/api/ice"))?.status === 200 &&
+    (await check("/join"))?.status === 200 &&
+    (await check("/fonts/rubik-latin-400.woff2"))?.status === 200
   ) {
     if (process.env.GITHUB_STEP_SUMMARY)
       appendFileSync(

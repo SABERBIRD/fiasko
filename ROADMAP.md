@@ -19,3 +19,7 @@ Define attempt, timing, privacy and event contracts before the first student scr
 - Proposed defaults: teacher-approved transfer, exact-set scoring, equal weights, optional 12-point suggestion and 30-day replay retention.
 - Review whether shared classroom machines need a dedicated handover button. Check how often teachers actually need history beyond one run before enabling six months of profile links.
 - Measure ordinary phone keyboards, offline restarts and teacher workload. Keep a list of browser limitations with actual versions tested.
+
+## Later (not planned now)
+
+- Workers Paid plan ($5 a month) if the free daily limit is ever really reached. The owner wants no card or payment set up now (21 December 2026); see docs/architecture.md, «Paid plan».

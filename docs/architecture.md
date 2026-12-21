@@ -108,6 +108,23 @@ The owner chose this option on 20 December 2026 after comparing it with keeping 
 - Counts for the learner (21 December 2026, encryption.md): the answer key the teacher's page sends with «Почати для всіх» and the counts the room computes live in room-only tables (`room_meta`, `room_scores`) that are never copied into the R2 files. The key is removed when the test ends.
 - Deploy (`scripts/deploy.js`) creates the `fiasko-files` bucket, binds `ROOMS` and `FILES` and adds the room class once (`rooms-v1`). It stops with a plain message if R2 is not turned on.
 
+## Static files outside the daily limit (owner's yes, 21 December 2026)
+
+Status: built in the work branch, not released.
+
+The Workers free plan allows 100,000 Worker requests a day for the whole Cloudflare account (all teachers together), reset at 00:00 UTC (02:00 in Kyiv in winter, 03:00 in summer). Over the limit Cloudflare answers with its own error page (1027). Until 21 December 2026 the Worker served every file of the site itself, so each page, script and font counted: about 10 requests per learner per lesson, about 320 for a class of 30, room for roughly 300 lessons a day (estimate from the code).
+
+Now the build writes the site's files to `dist/site` and the deploy script uploads them as [Workers static assets](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/): Cloudflare serves them itself, free, unlimited and not counted in the daily limit, and they still open after the limit is reached. Only these go to the Worker (`site.js`, `run_worker_first`): `/join` (refuses self-announced AI agents, docs/agents.md), `/play` (counts the agent game's opens) and `/api/*` (meeting point, connection settings, trap counters). About 3 Worker requests per learner per lesson remain, roughly 1,000 lessons a day (estimate, to be measured).
+
+- Security and cache headers that the Worker set per file are in `dist/site/_headers` (CSP per page, `X-Robots-Tag` everywhere, fonts and the database engine cached for a week). Text files are revalidated on every visit (ETag), which is also free.
+- `/teacher` is `teacher.html`, `/` is `index.html` (`html_handling: auto-trailing-slash`); unknown paths go to the Worker and answer 404 as before.
+- The deploy script sends only files Cloudflare does not have yet; the local copy (dev.js, tests) uses the same routing through Miniflare.
+- Next ceiling after this: Durable Object requests of the meeting points (100,000 a day, separate count). Measure before changing anything.
+
+### Paid plan (owner, 21 December 2026: only a note for the future)
+
+Workers Paid ($5 a month) removes the daily stop. The owner does not want any card, payment or paid-plan code now («навіть якщо таке буде, це буде дуже нескоро»). Nothing in the site or the code depends on it. Revisit only when the free limit is really reached.
+
 ## Foundation storage
 
 Migration 0001 seeds the pilot owner without credentials. The Worker limits sign-in to ten attempts per minute per hashed connecting IP. Session tokens are random and stored only as digests. The public shell contains no teacher records. All record routes use the teacher session and return non-cacheable responses.
