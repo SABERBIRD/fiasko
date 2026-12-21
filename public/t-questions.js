@@ -12,6 +12,20 @@ const typeNames = {
 // "left:right". Sequence: items in the right order, correct as "place:item".
 const leftItems = (q) => (q.options ?? []).filter((o) => o.side !== "right");
 const rightItems = (q) => (q.options ?? []).filter((o) => o.side === "right");
+// Pairs as words: "Мазепа → Полтавська битва" or "2. Полтавська битва".
+function pairsText(q, pairs) {
+  const text = (id) => q.options?.find((o) => o.id === id)?.text ?? "?";
+  const split = (p) => [
+    p.slice(0, p.indexOf(":")),
+    p.slice(p.indexOf(":") + 1),
+  ];
+  const list = (pairs ?? []).map(split);
+  if (q.type === "order")
+    return list
+      .sort((a, b) => a[0] - b[0])
+      .map(([place, id]) => place + ". " + text(id));
+  return list.map(([l, r]) => text(l) + " → " + text(r));
+}
 function orderKey(q) {
   q.correct = (q.options ?? []).map((o, i) => i + 1 + ":" + o.id);
 }

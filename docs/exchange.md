@@ -4,7 +4,7 @@ Offer paste, UTF-8 TXT and versioned JSON. Preview parsed questions, warnings, t
 
 ## TXT v1
 
-Write each marker at the start of a line: # for a folder path separated by /, @ for comma-separated tags, ? for the prompt, + for a correct and - for an incorrect option, ~ alone for a written response and * for an optional positive weight after the prompt. Folder and tags persist until replaced. Weight resets to 1 per question. One Markdown code fence around the text is removed.
+Write each marker at the start of a line: # for a folder path separated by /, @ for comma-separated tags, ? for the prompt, + for a correct and - for an incorrect option, ~ alone for a written response, = left = right for a matching pair (= = right for an extra right item without a pair), > for a sequence step in the right order, and * for an optional positive weight after the prompt. Folder and tags persist until replaced. Weight resets to 1 per question. One Markdown code fence around the text is removed.
 
 The prompts for AI ask for exactly this format, but the reader is forgiving, because teachers paste text from many places (agreed with the owner on 20 December 2026). It never rejects the whole paste:
 
@@ -32,6 +32,21 @@ The prompts for AI ask for exactly this format, but the reader is forgiving, bec
 ? Поясніть дві причини повстання.
 * 3
 ~
+
+? Установіть відповідність між діячем і подією.
+* 4
+= Богдан Хмельницький = Зборівський договір
+= Іван Мазепа = Полтавська битва
+= Петро Дорошенко = Чигиринські походи
+= Іван Виговський = Гадяцький договір
+= = Переяславська рада
+
+? Розташуйте події в хронологічній послідовності.
+* 4
+> Зборівський договір
+> Переяславська рада
+> Гадяцький договір
+> Полтавська битва
 ```
 
 ## JSON v1 example
@@ -40,7 +55,7 @@ The prompts for AI ask for exactly this format, but the reader is forgiving, bec
 {"version":1,"questions":[{"folder":["Історія України","Козацтво"],"tags":["9 клас"],"prompt":"Оберіть гетьманів України.","type":"multiple","weight":1,"options":[{"id":"a","text":"Іван Мазепа"},{"id":"b","text":"Богдан Хмельницький"},{"id":"c","text":"Ярослав Мудрий"}],"correct":["a","b"]}]}
 ```
 
-Types are single, multiple and written. Written items use empty options and correct arrays. Check referenced IDs, type and key cardinality. Generate new internal question IDs on import. Preserve option mapping. Reject unsupported versions with a readable error.
+Types are single, multiple, written, match and order. Written items use empty options and correct arrays. Match items list the left items and then the right items with "side":"right"; correct holds pairs "left id:right id". Order items list the steps in the right order; correct holds "place:step id" (1-based), for example ["1:a","2:b","3:c"]. Both earn partial points: each right pair or step in its place earns its share of the weight. Check referenced IDs, type and key cardinality. Generate new internal question IDs on import. Preserve option mapping. Reject unsupported versions with a readable error.
 
 ## Two copy buttons
 
@@ -56,7 +71,7 @@ Fill teacher parameters, concatenate the selected instruction and the common suf
 
 ### Shared suffix
 
-> Готовий результат поверни одним блоком коду Markdown із позначкою text, без пояснень довкола. Кожне поле пиши з нового рядка. На початку вкажи # Категорія / Підкатегорія та окремо @ тег1, тег2. Починай питання з ? і пробілу. За потреби наступним рядком вкажи * 2 для ваги 2, стандартна вага 1. Перед правильним варіантом став + і пробіл, перед неправильним став - і пробіл. Для одиничного вибору один плюс, для множинного щонайменше два. Для письмового питання постав окремим рядком лише ~ без варіантів і відповіді. Між питаннями залишай порожній рядок. Не нумеруй питання й варіанти.
+> Готовий результат поверни одним блоком коду Markdown із позначкою text, без пояснень довкола. Кожне поле пиши з нового рядка. На початку вкажи # Категорія / Підкатегорія та окремо @ тег1, тег2. Починай питання з ? і пробілу. За потреби наступним рядком вкажи * 2 для ваги 2, стандартна вага 1. Перед правильним варіантом став + і пробіл, перед неправильним став - і пробіл. Для одиничного вибору один плюс, для множинного щонайменше два. Для письмового питання постав окремим рядком лише ~ без варіантів і відповіді. Для питання на відповідність пиши кожну пару окремим рядком: = ліворуч = праворуч; зайвий варіант праворуч без пари пиши як = = варіант. Для питання на послідовність пиши кожен крок окремим рядком з > у правильному порядку. Між питаннями залишай порожній рядок. Не нумеруй питання й варіанти.
 
 ## Exports
 

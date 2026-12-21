@@ -396,31 +396,44 @@ routes.learner = async (ticket, id, attemptId) => {
         ? "позначка " + (one.counts.correct ? "в зоні" : "поза зоною")
         : "—";
       verdict = null;
+    } else if (item.type === "match" || item.type === "order") {
+      const texts = pairsText({ ...q, type: item.type }, answer);
+      shown = texts.length ? texts.join("; ") : "—";
     } else {
       const texts = (answer ?? []).map(
         (oid) => q.options.find((o) => o.id === oid)?.text ?? "?",
       );
       shown = texts.length ? texts.join(", ") : "—";
     }
-    const tag = one.counts.correct
+    const partial =
+      (item.type === "match" || item.type === "order") &&
+      one.earned > 0 &&
+      !one.counts.correct;
+    const tag = partial
       ? h(
           "span",
-          { class: "verdict", style: "color: var(--ok)" },
-          "✓ " + numberUk(item.weight) + " з " + numberUk(item.weight),
+          { class: "verdict chip warn" },
+          "частково: " + numberUk(one.earned) + " з " + numberUk(item.weight),
         )
-      : one.counts.pending
-        ? h("span", { class: "verdict chip warn" }, "чекає оцінки")
-        : item.type === "written" && marks[item.id] != null
-          ? h(
-              "span",
-              { class: "verdict" },
-              numberUk(marks[item.id]) + " з " + numberUk(item.weight),
-            )
-          : h(
-              "span",
-              { class: "verdict", style: "color: var(--danger)" },
-              "✗ 0 з " + numberUk(item.weight),
-            );
+      : one.counts.correct
+        ? h(
+            "span",
+            { class: "verdict", style: "color: var(--ok)" },
+            "✓ " + numberUk(item.weight) + " з " + numberUk(item.weight),
+          )
+        : one.counts.pending
+          ? h("span", { class: "verdict chip warn" }, "чекає оцінки")
+          : item.type === "written" && marks[item.id] != null
+            ? h(
+                "span",
+                { class: "verdict" },
+                numberUk(marks[item.id]) + " з " + numberUk(item.weight),
+              )
+            : h(
+                "span",
+                { class: "verdict", style: "color: var(--danger)" },
+                "✗ 0 з " + numberUk(item.weight),
+              );
     const body = h("div", { class: "body" });
     if (q.image)
       body.append(
@@ -441,7 +454,23 @@ routes.learner = async (ticket, id, attemptId) => {
         shown,
       ),
     );
-    if (q.options?.length) {
+    if (item.type === "match" || item.type === "order") {
+      body.append(
+        h(
+          "details",
+          { class: "more" },
+          h(
+            "summary",
+            null,
+            h("span", { class: "arr" }, "▸"),
+            " правильні " + (item.type === "match" ? "пари" : "місця"),
+          ),
+          ...pairsText({ ...q, type: item.type }, item.correct).map((t) =>
+            h("div", { class: "opt right" }, t),
+          ),
+        ),
+      );
+    } else if (q.options?.length) {
       const more = h(
         "details",
         { class: "more" },

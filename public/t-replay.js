@@ -42,6 +42,10 @@ function describe(e, itemsIndex) {
         : "зняв вибір у питанні " + n(e.q);
     case "point":
       return "поставив позначку в питанні " + n(e.q);
+    case "pair":
+      return e.col
+        ? "обрав пару в питанні " + n(e.q)
+        : "зняв пару в питанні " + n(e.q);
     case "clear":
       return "стер відповідь у питанні " + n(e.q);
     case "visibility":
@@ -268,7 +272,14 @@ routes.replay = async (ticket, id, attemptId) => {
             answer ? "позначка поставлена" : muted("ще немає позначки", "span"),
           ),
         );
-      else
+      else if (q.type === "match" || q.type === "order") {
+        const pairs = pairsText(q, answer);
+        body.append(
+          ...(pairs.length
+            ? pairs.map((t) => h("div", { class: "opt" }, t))
+            : [muted("ще немає пар")]),
+        );
+      } else
         for (const o of q.options) {
           const on = (answer ?? []).includes?.(o.id);
           body.append(

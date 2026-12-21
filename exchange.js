@@ -98,6 +98,8 @@ function parseText(lines) {
       written: false,
       labels: {},
       notes: [],
+      pairs: [], // matching: [left, right]; left "" = an extra right item
+      steps: [], // sequence: items in the right order
     };
   }
   function option(text, right) {
@@ -116,10 +118,49 @@ function parseText(lines) {
   }
   function flush() {
     if (!q) return;
-    const { line, notes, written, labels, ...rest } = q;
+    const { line, notes, written, labels, pairs, steps, ...rest } = q;
     const question = { ...rest };
     q = null;
     let error = "";
+    if (pairs.length || steps.length) {
+      if (question.options.length || written)
+        notes.push(
+          "Варіанти з + і - пропущено: це питання на відповідність або послідовність.",
+        );
+      question.options = [];
+      question.correct = [];
+      if (pairs.length) {
+        question.type = "match";
+        const right = new Map();
+        for (const [l, r] of pairs) {
+          if (!right.has(r.toLowerCase())) {
+            const o = { id: "r" + (right.size + 1), text: r, side: "right" };
+            right.set(r.toLowerCase(), o);
+          }
+          if (!l) continue;
+          const o = { id: String(question.options.length + 1), text: l };
+          question.options.push(o);
+          question.correct.push(o.id + ":" + right.get(r.toLowerCase()).id);
+        }
+        question.options.push(...right.values());
+        if (question.correct.length < 2)
+          error = "Потрібно щонайменше дві пари (рядки з =).";
+      } else {
+        question.type = "order";
+        steps.forEach((text, i) => {
+          question.options.push({ id: String(i + 1), text });
+          question.correct.push(i + 1 + ":" + (i + 1));
+        });
+        if (steps.length < 2)
+          error = "Потрібно щонайменше два кроки (рядки з >).";
+      }
+      if (!question.prompt) error = "Немає тексту питання.";
+      const row = { line, question };
+      if (notes.length) row.notes = [...new Set(notes)];
+      if (error) row.error = error;
+      rows.push(row);
+      return;
+    }
     if (written && question.options.length) {
       notes.push("Позначку ~ пропущено, бо є варіанти відповіді.");
     }
@@ -173,6 +214,22 @@ function parseText(lines) {
       else q.notes.push("Вагу пропущено: вона має бути більшою за нуль.");
       return;
     }
+    // Matching: "= ліворуч = праворуч"; "= = праворуч" adds an extra right
+    // item. Sequence: "> крок", in the right order.
+    if (marker === "=") {
+      if (!q) start(line);
+      const at = value.indexOf("=");
+      const left = at < 0 ? "" : value.slice(0, at).trim();
+      const right = (at < 0 ? value : value.slice(at + 1)).trim();
+      if (right) q.pairs.push([left, right]);
+      else q.notes.push("Рядок з = без правої частини пропущено.");
+      return;
+    }
+    if (marker === ">") {
+      if (!q) start(line);
+      if (value) q.steps.push(value);
+      return;
+    }
     if (marker === "~") {
       if (!q) start(line);
       q.written = true;
@@ -204,7 +261,8 @@ function parseText(lines) {
       return;
     }
     const number = s.match(numbered);
-    const done = !q || q.options.length || q.written;
+    const done =
+      !q || q.options.length || q.written || q.pairs.length || q.steps.length;
     if (number && (done || !q.prompt)) {
       start(line, number[1].trim());
       return;
