@@ -77,7 +77,9 @@ General rule: one window per list. Questions inside it are separated by a thin l
 - Written answers show the points field inline.
 - **Order:** questions are shuffled for learners, but the teacher always sees them in one fixed order (the test's order) for every learner, so a tricky question stays in the same place from one learner to the next.
 
-## Agreed additions (21 December 2026, not built yet)
+## Agreed additions (21 December 2026)
+
+Built with the serverless rebuild (work branch, 21 December 2026). Matching and sequence answer as an NMT-style grid: numbered rows (left items, or places 1, 2, 3…) and lettered columns, a tap joins a row to a column. Pairs are stored as "row:column"; scoring in attempt.js `pairShare`. The message to all is sealed with the run key and kept by the class room until the test ends. Read aloud uses `speechSynthesis` with a voice whose language starts with "uk".
 
 Chosen by the owner from a review of other testing sites (Google Forms, Classtime, Moodle, Wayground, Kahoot, the Ukrainian NMT format). They are built together with the serverless rework, once that is decided, so nothing is built twice. Each new screen part is shown to the owner as a mockup before code. Not wanted: post-test review for learners, badges or an end screen, «sure / not sure» marks, speed leaderboards.
 

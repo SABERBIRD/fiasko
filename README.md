@@ -2,7 +2,7 @@
 
 Fiasko is a browser-based classroom testing tool for teachers who want to see how students arrive at their answers.
 
-**Project status** — [Milestones 0.1–0.7](ROADMAP.md) are implemented locally.
+**Project status** — [Milestones 0.1–0.7](ROADMAP.md) are implemented. Since 21 December 2026 (work branch) the class runs on the teacher's own device: see [The class runs on the teacher's device](docs/local-first.md).
 
 A teacher builds reusable tests, gives the class one link and starts everyone together. Students answer in a browser and keep working through connectivity problems. The teacher can review the sequence of decisions and edits behind an answer, compare timings and ask follow-up questions. Human review determines grades.
 
@@ -22,7 +22,7 @@ A teacher builds reusable tests, gives the class one link and starts everyone to
 
 ## Pilot
 
-One teacher, multiple classes, Ukrainian UI, English documentation. Target modern Android, iOS, iPadOS, Windows, Linux and macOS browsers. No mandatory install, student accounts, PINs, native application, embedded AI service or paid infrastructure dependency. One Cloudflare Worker serves static HTML, CSS and JavaScript with D1. IndexedDB stores student work during an attempt. Verify actual quotas with a synthetic class before relying on the free tier.
+One teacher, multiple classes, Ukrainian UI, English documentation. Target modern Android, iOS, iPadOS, Windows, Linux and macOS browsers. No mandatory install, student accounts, PINs, native application, embedded AI service or paid infrastructure dependency. One Cloudflare Worker serves static HTML, CSS and JavaScript, the meeting points where learners' pages find the teacher's page, and the agent game's counters in D1. The teacher's records, tests and class rooms live in the teacher's browser (SQLite WebAssembly, IndexedDB) and in the teacher's encrypted `.fiasko` file. IndexedDB stores student work during an attempt. Verify actual quotas with a synthetic class before relying on the free tier.
 
 ## Example lesson
 
@@ -39,14 +39,14 @@ npm test
 npm run dev
 ```
 
-Tests default to /usr/bin/chromium. Set CHROMIUM to another executable path if needed. Tests use a fresh in-memory D1 database. Development uses Miniflare on a free loopback port and applies missing migrations 0001 through 0007 on startup. Restart after editing source files. The ignored .local directory holds the database and a newly generated teacher-key file for each startup. Open the printed address followed by /teacher and paste the file contents into Ключ учителя. Use only synthetic data. Existing sessions last up to eight hours or until logout.
+Tests default to /usr/bin/chromium. Set CHROMIUM to another executable path if needed. Node tests run the teacher's class server on SQLite WebAssembly with a fresh Miniflare for the site and meeting points (localkit.js). Development uses Miniflare on a free loopback port; the ignored .local directory keeps the meeting points and counters. Restart after editing source files. Open the printed address followed by /teacher and register with any name and password; the data stays in that browser and in the file you save. Use only synthetic data.
 
 ### Smoke check
 
-1. Request /api/teacher/classes in a private browser window. Expect HTTP 401.
-2. Sign in and choose Класи → Створити клас. Enter 9-Б and paste two identical rows of Оля Тестова. Choose Додати до перегляду, check the two short labels and save. Edit a name or archive a student from the class editor.
-3. Choose Банк питань → Створити питання. Enter a prompt, use Історія / Козацтво as the folder and add comma-separated tags. Mark one correct option for single choice. Save, duplicate and select both questions. Confirm a new weight and reload.
-4. Change the theme and reload. Sign out and verify that the protected route returns 401 again.
+1. Open /teacher in a private window. Expect «Вітаю!» with «Зареєструватися» and «Відкрити мій файл».
+2. Register, create a class and a test, launch it. Expect «Зберегти і почати» once; save the file.
+3. Open the copied link in another browser or on a phone. Join, answer, hand in. The class screen shows the learner; closing the teacher's tab stops the class until it is open again.
+4. In another browser open /teacher, choose «Відкрити мій файл», pick the saved file and sign in with the same password. Expect the same tests and results.
 
 ### Authoring smoke check
 

@@ -2,6 +2,10 @@
 
 Status: agreed direction (December 2026), not implemented. The product owner chose to keep data on the server but encrypted so that only the teacher can read it, in the style of Proton and Bitwarden. Each teacher has their own keys; one teacher's data is never readable with another teacher's key.
 
+## Update 21 December 2026: own password instead of the teacher key
+
+The owner replaced the 22-character teacher key with an ordinary registration: a name and a password of the teacher's choice (docs/local-first.md). The password takes the key's place below: PBKDF2 → HKDF → the key that unwraps the account key, salt and wrapped keys in the browser and in the readable header of the `.fiasko` file. There is no sign-in on a server any more: no `TEACHER_SHA256`, no session, no `/api/teacher`. The records, class rooms and files that the sections below place "on the server" now live in the teacher's browser and file, still sealed as described. The rest of this page is kept as the record of the original decision.
+
 ## Owner's decision: the teacher key is the only secret (20 December 2026)
 
 This overrides the account, password and recovery-phrase parts below where they differ.

@@ -34,4 +34,4 @@ The review editor recalculates provisional percent using assessed weight only. A
 
 ## Agreed additions (21 December 2026)
 
-Message to all learners, matching and sequence questions with partial points per pair or position, return to unanswered questions with a question list, and read aloud. Not built yet; details in [design](design.md#agreed-additions-21-december-2026-not-built-yet).
+Message to all learners, matching and sequence questions with partial points per pair or position, return to unanswered questions with a question list, and read aloud. Built on 21 December 2026; details in [design](design.md#agreed-additions-21-december-2026).
