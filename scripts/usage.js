@@ -64,4 +64,14 @@ await api("/d1/database/" + db.uuid + "/query", {
   sql: "INSERT INTO usage(id,day,requests,read_at) VALUES(1,?,?,?) ON CONFLICT(id) DO UPDATE SET day=excluded.day,requests=excluded.requests,read_at=excluded.read_at",
   params: [day, requests, now.getTime()],
 });
+// Use and error counts are kept for 90 days (docs/architecture.md, «Use,
+// errors and feedback»); feedback stays until the owner deletes it.
+const oldest = new Date(now.getTime() - 90 * 86400000)
+  .toISOString()
+  .slice(0, 10);
+for (const table of ["stats", "errors"])
+  await api("/d1/database/" + db.uuid + "/query", {
+    sql: "DELETE FROM " + table + " WHERE day<?",
+    params: [oldest],
+  });
 console.log("Worker requests today:", requests);

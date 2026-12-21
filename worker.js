@@ -89,6 +89,83 @@ async function usage(env) {
   usageCache = { until: Date.now() + 60000, value };
   return value;
 }
+// Use, errors and feedback (docs/architecture.md, «Use, errors and
+// feedback»): numbers by day from teachers' pages, once a day, and what people
+// write in the feedback window. Never who, never at what time.
+const dayPattern = /^\d{4}-\d{2}-\d{2}$/;
+const shortText = (v, n) =>
+  typeof v === "string" && v.length > 0 && v.length <= n;
+const countOk = (n) => Number.isInteger(n) && n > 0 && n <= 100000;
+async function recordStats(env, body) {
+  const days = body?.days;
+  if (!env.DB || !days || typeof days !== "object") return;
+  const now = Date.now();
+  const today = new Date(now).toISOString().slice(0, 10);
+  const oldest = new Date(now - 30 * 86400000).toISOString().slice(0, 10);
+  const statements = [];
+  for (const [day, d] of Object.entries(days).slice(0, 14)) {
+    if (!dayPattern.test(day) || day > today || day < oldest || !d) continue;
+    for (const [name, n] of Object.entries(d.use ?? {}).slice(0, 300))
+      if (shortText(name, 80) && countOk(n))
+        statements.push(
+          env.DB.prepare(
+            "INSERT INTO stats(day,name,count) VALUES(?,?,?) ON CONFLICT(day,name) DO UPDATE SET count=count+excluded.count",
+          ).bind(day, name, n),
+        );
+    for (const e of (Array.isArray(d.errors) ? d.errors : []).slice(0, 50))
+      if (
+        Array.isArray(e) &&
+        shortText(e[0], 80) &&
+        shortText(e[1], 160) &&
+        shortText(e[2], 40) &&
+        countOk(e[3])
+      )
+        statements.push(
+          env.DB.prepare(
+            "INSERT INTO errors(day,place,message,browser,count) VALUES(?,?,?,?,?) ON CONFLICT(day,place,message,browser) DO UPDATE SET count=count+excluded.count",
+          ).bind(day, e[0], e[1], e[2], e[3]),
+        );
+  }
+  if (statements.length) await env.DB.batch(statements.slice(0, 400));
+}
+const back = (location) =>
+  new Response(null, {
+    status: 303,
+    headers: { ...robots, Location: location },
+  });
+async function feedback(req, env, url) {
+  if (req.headers.get("Origin") !== url.origin)
+    return reply({ error: "Доступ заборонено." }, 403);
+  let form;
+  try {
+    form = await req.formData();
+  } catch {
+    return back("/feedback");
+  }
+  const text = String(form.get("text") ?? "")
+    .trim()
+    .slice(0, 2000);
+  if (!text) return back("/feedback");
+  const email = String(form.get("email") ?? "")
+    .trim()
+    .slice(0, 200);
+  // A field only programs fill in, or an agent that says what it is: thanked
+  // like anyone, kept nowhere.
+  if (form.get("website") || signedAgent(req) || !env.DB)
+    return back("/thanks");
+  const day = new Date().toISOString().slice(0, 10);
+  const { n } = await env.DB.prepare(
+    "SELECT count(*) AS n FROM feedback WHERE day=?",
+  )
+    .bind(day)
+    .first();
+  // At most 200 a day, so nobody can fill the database.
+  if (n < 200)
+    await env.DB.prepare("INSERT INTO feedback(day,text,email) VALUES(?,?,?)")
+      .bind(day, text, /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : "")
+      .run();
+  return back("/thanks");
+}
 // The home page has no scripts (docs/agents.md, measure 1), so the bar is a
 // picture drawn here, in the device's light or dark colours.
 function usageSvg(u) {
@@ -227,6 +304,19 @@ export default {
       return reply(await usage(env), 200, {
         "Cache-Control": "public, max-age=120",
       });
+    // A teacher's page sends its finished days of counts with the usage
+    // question it asks anyway.
+    if (url.pathname === "/api/usage" && req.method === "POST") {
+      const text = await req.text();
+      if (text.length > 100000)
+        return reply({ error: "Завеликий запит." }, 413);
+      try {
+        await recordStats(env, JSON.parse(text));
+      } catch {}
+      return reply(await usage(env));
+    }
+    if (url.pathname === "/api/feedback" && req.method === "POST")
+      return feedback(req, env, url);
     if (url.pathname === "/api/usage.svg" && req.method === "GET")
       return new Response(usageSvg(await usage(env)), {
         headers: {

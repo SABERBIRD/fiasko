@@ -43,6 +43,20 @@ const channel = guestLink(link, {
     if (on && token && !stopped) schedule(0);
   },
 });
+// Use and error counts of this page go to the teacher's page during the
+// lesson, never to the site directly (stats.js).
+statsPrefix = "учень · ";
+watchErrors();
+countDevice();
+setInterval(() => {
+  if (!token || !channel.host) return;
+  const days = statsTake(true);
+  if (days)
+    request("report", { days }).then(
+      () => statsSent(days),
+      () => {},
+    );
+}, 120000);
 async function request(route, data) {
   let m;
   try {

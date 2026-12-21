@@ -25,11 +25,12 @@ export async function start(persist = false) {
     durableObjectsPersist: persist ? ".local" : false,
   });
   const db = await mf.getD1Database("DB");
-  // What the Worker keeps in D1: the agent game's counters and the shared
-  // free limit.
+  // What the Worker keeps in D1: the agent game's counters, the shared free
+  // limit, and use, errors and feedback.
   for (const [table, file] of [
     ["trap_stats", "0011_trap.sql"],
     ["usage", "0012_usage.sql"],
+    ["feedback", "0013_feedback.sql"],
   ])
     if (
       !(await db

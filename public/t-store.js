@@ -293,15 +293,40 @@ function remindFile() {
   m.dialog.classList.add("remind-file");
 }
 // Launching a class with changes not yet in the file: save first.
+// Errors in the teacher's page are counted (stats.js); learners' pages hand
+// theirs over during a lesson (local/host.js).
+watchErrors();
+globalThis.fiaskoReport = statsMerge;
+// Finished days of use and error counts go to the site once a day, with the
+// usage request the page makes anyway when possible (stats.js).
+async function sendStats() {
+  const days = statsTake();
+  if (!days) return null;
+  try {
+    const res = await fetch("/api/usage", {
+      method: "POST",
+      credentials: "omit",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ days }),
+    });
+    if (!res.ok) return null;
+    statsSent(days);
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
 // The shared free limit (docs/architecture.md, «The shared free limit»):
 // from 80% the teacher is warned before opening a class, from 95% no new
 // class is opened today. Unknown numbers never stop a class.
 async function limitCheck(learners) {
-  let u;
+  let u = await sendStats();
   try {
-    const res = await fetch("/api/usage", { credentials: "omit" });
-    // Cloudflare itself refuses once the whole limit is used up.
-    u = res.status === 429 ? { known: true, percent: 100 } : await res.json();
+    if (!u) {
+      const res = await fetch("/api/usage", { credentials: "omit" });
+      // Cloudflare itself refuses once the whole limit is used up.
+      u = res.status === 429 ? { known: true, percent: 100 } : await res.json();
+    }
   } catch {
     return true;
   }

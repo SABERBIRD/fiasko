@@ -72,7 +72,11 @@ function action(fn) {
 }
 function button(text, fn, primary = false, props = {}) {
   const b = h("button", { type: "button", ...props }, text);
-  b.onclick = action(fn);
+  // Presses of the site's own buttons are counted, never typed text (stats.js).
+  b.onclick = action((event) => {
+    if (statLabels.has(text)) countUse("кнопка: " + text);
+    return fn(event);
+  });
   if (primary) b.classList.add("primary");
   return b;
 }
@@ -80,6 +84,7 @@ function form(text, fn, ...items) {
   const submit = h("button", { type: "submit" }, text);
   const f = el("form", ...items, submit);
   f.onsubmit = action(async () => {
+    if (statLabels.has(text)) countUse("кнопка: " + text);
     submit.disabled = true;
     try {
       await fn();
@@ -458,6 +463,8 @@ async function signedIn(vault, remember) {
   if (remember) await rememberKeys(keys).catch(() => {});
   else await forgetKeys();
   await startLocal();
+  countDevice();
+  sendStats();
   await enter();
 }
 async function login() {
@@ -765,6 +772,7 @@ async function route() {
   say("");
   const [name, ...args] = location.hash.replace(/^#\/?/, "").split("/");
   const screen = routes[name] || routes.tests;
+  countUse("екран: " + (routes[name] ? name : "tests"));
   try {
     await screen(ticket, ...args.map(decodeURIComponent));
   } catch (e) {

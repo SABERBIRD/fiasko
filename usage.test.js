@@ -14,6 +14,7 @@ test("today's Worker requests go into the one usage row", async (t) => {
     );
     process.env[key] = value;
   }
+  const deleted = [];
   let written = null,
     analytics = true;
   t.mock.method(globalThis, "fetch", async (url, init) => {
@@ -42,7 +43,9 @@ test("today's Worker requests go into the one usage row", async (t) => {
         result: [{ name: "fiasko-production", uuid: "db" }],
       });
     if (pathname.endsWith("/d1/database/db/query")) {
-      written = JSON.parse(init.body);
+      const q = JSON.parse(init.body);
+      if (q.sql.startsWith("INSERT")) written = q;
+      else deleted.push(q);
       return Response.json({ success: true, result: [{ success: true }] });
     }
     throw Error(pathname);
@@ -51,6 +54,11 @@ test("today's Worker requests go into the one usage row", async (t) => {
   assert.match(written.sql, /INSERT INTO usage/);
   assert.equal(written.params[0], new Date().toISOString().slice(0, 10));
   assert.equal(written.params[1], 1234);
+  // Counts older than 90 days go; feedback is never deleted by the job.
+  assert.deepEqual(
+    deleted.map((q) => q.sql.split(" ")[2]),
+    ["stats", "errors"],
+  );
   // Without the right to read analytics nothing is written and the run ends
   // quietly (the site then shows that numbers are still being collected).
   written = null;

@@ -133,6 +133,17 @@ The 100,000 Worker requests a day are one limit for the whole site, shared by al
 - **On the meeting point.** From 95% the Worker marks the teacher's connection and a meeting point that has no teacher yet refuses it (meet.js). Classes that already have a teacher, and all learners, keep connecting, so the last 5% is left for lessons already running. Lessons are never cut on purpose.
 - Data older than 3 hours counts as unknown; a new UTC day counts as 0%.
 
+## Use, errors and feedback (owner's yes, 21 December 2026)
+
+Status: built. What is used and what breaks, plus a feedback window, at almost no cost to the shared limit. Never who, never at what time: only the day and numbers.
+
+- **Counted on the device** (`stats.js`, in localStorage, at most 14 days): screens opened (`екран: tests`), presses of the site's own buttons (`кнопка: Почати для всіх`; only labels written in the code, collected by the build into `statLabels`, so nothing a person typed), the kind of device and browser once a day (`пристрій: телефон, Android, Chrome 131`), and errors in the site's own scripts (file and line, message, browser). Words in «…» or "…" are cut out of messages, because they can be a test or question.
+- **Learners' pages** count the same, prefixed `учень · `, and hand them to the teacher's page during the lesson every 2 minutes over the class connection (`report`, local/host.js). They never contact the site for this.
+- **Sending:** the teacher's page sends finished days (never today) once: right after sign-in, or with the usage question before opening a class (`POST /api/usage`). About one Worker request per teacher per day. The Worker checks shapes and limits (14 days, 300 names, 50 errors a day per send) and adds the numbers up in D1 (`stats`, `errors`, migration 0013).
+- **Feedback:** «Написати відгук» on the home page opens `/feedback`, a plain form without scripts (text up to 2,000 characters, optional email only). `POST /api/feedback` keeps the text and a valid email in `feedback`, then shows `/thanks`. Posts from other sites, a filled hidden field or a self-announced AI agent are thanked and dropped; at most 200 a day are kept. One Worker request per feedback.
+- **Keeping:** the usage workflow deletes `stats` and `errors` older than 90 days. Feedback stays until the owner deletes it.
+- **Reading:** Cloudflare dashboard → Storage & databases → D1 → `fiasko-production` → tables `feedback`, `stats`, `errors`; rows can be deleted there. Email delivery needs an own domain (Cloudflare Email), later.
+
 ### Paid plan (owner, 21 December 2026: only a note for the future)
 
 Workers Paid ($5 a month) removes the daily stop. The owner does not want any card, payment or paid-plan code now («навіть якщо таке буде, це буде дуже нескоро»). Nothing in the site or the code depends on it. Revisit only when the free limit is really reached.

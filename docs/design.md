@@ -169,3 +169,7 @@ Mockup: https://claude.ai/artifact/BoKVBijJPaZ1YqTWxQ9PDZ. One window «фіас
 - `sitemap.xml` lists the home page. The deploy script puts the site's own address in place of `__ORIGIN__` in the home page, `robots.txt` and the site map.
 - Google Search Console: a URL-prefix property for the workers.dev address, verified with an HTML tag that the owner copies from Search Console; the tag is added to the home page, then the site map is submitted there.
 - Moving to an own domain later: deploy the same site on the domain (the address line in `scripts/deploy.js`), make the workers.dev address answer with permanent redirects (301) to the same path on the domain, add the domain to Search Console and use its change-of-address tool. Positions may move for a few weeks.
+
+## Feedback (approved 21 December 2026, email only)
+
+Mockup: https://claude.ai/artifact/71XdGAdzNGi1RaTxF5oqpm. «Написати відгук» next to «Кабінет учителя» on the home page. The window «відгук»: one line inviting feedback, «Ваш відгук», «Пошта, щоб ми могли відповісти (необов’язково)» (email only, no phone, owner's words), a line that only what was written is kept, «Надіслати» and «На головну». After sending, the window «дякуємо» with «На головну». No scripts.

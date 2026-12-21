@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="uk">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Фіаско · Відгук</title>
+  <link rel="stylesheet" href="/style.css" />
+  <main class="home">
+    <form class="w" method="post" action="/api/feedback">
+      <div class="tb t2">
+        <span>відгук</span
+        ><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+      </div>
+      <div class="wb">
+        <p>
+          Що працює погано, чого бракує або що сподобалось? Ми читаємо кожен
+          відгук.
+        </p>
+        <label
+          >Ваш відгук<textarea
+            name="text"
+            rows="6"
+            maxlength="2000"
+            required
+          ></textarea>
+        </label>
+        <label
+          >Пошта, щоб ми могли відповісти (необов’язково)<input
+            name="email"
+            type="email"
+            autocomplete="email"
+            maxlength="200"
+        /></label>
+        <label class="trap" aria-hidden="true"
+          >Сайт<input name="website" tabindex="-1" autocomplete="off"
+        /></label>
+        <p class="mut small">
+          Ми зберігаємо лише те, що ви тут написали, без імені, адреси чи
+          пристрою.
+        </p>
+        <div class="row">
+          <button type="submit">Надіслати</button>
+          <a class="b quiet" href="/">На головну</a>
+        </div>
+      </div>
+    </form>
+  </main>
+</html>

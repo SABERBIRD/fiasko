@@ -50,7 +50,11 @@ function hostRun(env, run, meet, secret) {
     try {
       if (JSON.stringify(m.body).length > 250000)
         res = Response.json({ error: "Завеликий запит." }, { status: 400 });
-      else if (m.route === "join") {
+      else if (m.route === "report") {
+        // A learner's page hands over its use and error counts (stats.js).
+        globalThis.fiaskoReport?.(m.body.days);
+        res = Response.json({ ok: true });
+      } else if (m.route === "join") {
         // Only the run's current link lets new learners in.
         const known = env.home.run(
           "SELECT 1 FROM run_index WHERE id=? AND link=?",

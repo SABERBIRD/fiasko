@@ -20,6 +20,8 @@ for (const [path, file, mime] of [
   ["/teacher", "index.html", "text/html"],
   ["/app.js", "app.js", "text/javascript"],
   ["/style.css", "style.css", "text/css"],
+  ["/feedback", "feedback.html", "text/html"],
+  ["/thanks", "thanks.html", "text/html"],
 ]) {
   assets[path] = [mime, readFileSync("public/" + file, "utf8")];
 }
@@ -74,8 +76,31 @@ writeFileSync(
   serverBody +
     "\nexport { localServer, localEnv, openDatabase, teacherApi, guestLink, framer, expireHistory };\n",
 );
+// Labels of the site's own buttons (docs/architecture.md, «Use, errors and
+// feedback»): only presses of these are counted, never text people typed.
+const labelsOf = (...files) =>
+  "const statLabels=new Set(" +
+  JSON.stringify([
+    ...new Set(
+      files.flatMap((f) =>
+        [
+          ...readFileSync(f, "utf8").matchAll(
+            /\b(?:button|form)\(\s*"([^"\n]{2,40})"/g,
+          ),
+        ].map((m) => m[1]),
+      ),
+    ),
+  ]) +
+  ");";
 assets["/app.js"][1] = [
   plain("vault.js"),
+  plain("stats.js"),
+  labelsOf(
+    "public/app.js",
+    ...readdirSync("public")
+      .filter((f) => /^t-.*\.js$/.test(f))
+      .map((f) => "public/" + f),
+  ),
   plain("file.js"),
   "const LocalServer = (() => {\n" +
     serverBody +
@@ -169,6 +194,8 @@ assets["/student.js"] = [
   "text/javascript",
   [
     plain("vault.js"),
+    plain("stats.js"),
+    labelsOf("public/student.js"),
     page.split("\nasync function api(")[0],
     plain("attempt.js"),
     plain("sealing.js"),
@@ -218,11 +245,12 @@ assets["/offline.js"] = [
 // 100,000 requests a day. Only the pages that need code stay in the Worker:
 // /join refuses self-announced AI agents, /play counts the agent game's opens.
 const workerPaths = new Set(["/join", "/play"]);
+// Pages are served without ".html" (html_handling in site.js).
 const fileOf = (path) =>
   path === "/"
     ? "index.html"
-    : path === "/teacher"
-      ? "teacher.html"
+    : assets[path][0] === "text/html"
+      ? path.slice(1) + ".html"
       : path.slice(1);
 const defaultPolicy =
   "default-src 'self'; img-src 'self' blob: data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
