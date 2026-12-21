@@ -11,7 +11,7 @@ The owner wants to open registration and never depend on free limits or look aft
 - **The teacher's browser is the class server.** Learners connect to the teacher's page directly (WebRTC data channels, one connection per learner, a star, never learner to learner). The learner page keeps recording everything locally and sends it again after a drop, as today.
 - **Cloudflare keeps only:** the static site (free, unlimited), a small "meeting point" that introduces learners to the teacher's page (a hibernating Durable Object), short-lived credentials for Cloudflare's relay (TURN; first 1,000 GB a month free, then $0.05 per GB), and counters for the agent trap. About 75 to 85% of devices connect directly; the rest go through the relay, which also works over port 443 like a normal site.
 - **All teacher data** (questions, classes, learners, tests, results, replays, pictures) lives on the teacher's device. No D1 records, no R2 files, no class rooms.
-- **No account.** Opening the site and starting is the whole "registration". The 22-character teacher key is no longer needed to sign in.
+- **No server account.** Registration is local (see «Registration with a password» below); the 22-character teacher key goes away.
 - Rough capacity (estimate): about 100 teachers on the free plan (Worker and meeting-point requests), relay traffic for about 250. To be measured.
 
 ## Where the data is kept (owner's words, 21 December 2026, summarised)
@@ -89,6 +89,25 @@ Checked whether a sponsor could run today's server design for free instead of th
 
 Conclusion (recommended to the owner): sponsorships are decided by others, can end without notice and give no numbers, so they cannot replace the device-based design. Alexandria can still be asked later for the small part that stays on Cloudflare.
 
+## Decision: build it (owner, 21 December 2026, 18:17)
+
+- «будуємо без сервера»: option 1 with the six approved windows, the encrypted `.fiasko` file and everything above. Built once, in the work branch, nothing to main without his OK.
+- The same rebuild brings the four agreed additions in design.md (message to all, matching and sequence with partial points, back to unanswered with «Список питань», read aloud) and keeps the agent trap (agents.md).
+
+## Registration with a password (owner's words, 21 December 2026, 18:17, summarised)
+
+This **replaces the 22-character teacher key** and the old rules "no open registration" and "the key is the only login".
+
+For the teacher it looks like an ordinary registration: open the site, press «Зареєструватися», type a name and a password of their own choice, no email. The browser offers to save the password. Under the hood nothing goes to a server: the password unlocks the teacher's file.
+
+- **Form** (Chrome guidance, [autofill sign-up form](https://developer.chrome.com/docs/modern-web-guidance/guides/forms/autofill-sign-up-form)): a real `<form>` with a submit button; «Ім'я або логін» with `autocomplete="username"`; «Пароль» with `autocomplete="new-password"` and a «Показати» toggle; stable `name`/`id`. One password field, not two: the guidance advises against repeating it, and the toggle lets the teacher check what they typed. After pressing «Зареєструватися» the page moves to the teacher's cabinet (a real navigation), so every browser sees a finished sign-up and offers to save. At least 8 characters; no other rules.
+- **Keys:** the password is stretched (PBKDF2-HMAC-SHA256, 600,000 rounds, salt in the file) into the key that unlocks the account key, as vault.js does today. The account key seals the file.
+- **Recovery key:** without a server a forgotten password cannot be reset. At registration the site makes a recovery key, shows it once, and offers «Зберегти у файл» and «Надрукувати». The account key is also locked with it, so recovery key plus file opens everything and sets a new password. Same model as Proton and Bitwarden (encryption.md).
+- **Sign-in in another browser:** «Відкрити мій файл» → the file carries the teacher's name unencrypted, so the sign-in form shows it already filled in and the browser's saved password fills the rest. «Увійти», with «Не запам’ятовувати на цьому пристрої» as today. «Забули пароль?» → recovery key + new password.
+- **Same browser:** remembered as today (non-extractable keys, 30 days unless «Не запам’ятовувати»); no password asked on every visit.
+- The welcome window's «Почати з нуля» becomes «Зареєструватися»; «Відкрити мій файл» stays.
+- The teacher's name is only a label for the browser's password manager and the file; it is never checked against any list and two teachers may use the same name.
+
 ## Open
 
-- Where the teacher keeps the key (save as file, print, both): shown in the next mockup.
+- Mockup of the registration windows (welcome, registration, recovery key, sign-in from a file, forgotten password) for the owner's approval before code.
