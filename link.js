@@ -249,6 +249,17 @@ function guestLink(link, { onpoke, onstate } = {}) {
     };
   }
   connect();
+  // Back from sleep or offline: connect now instead of waiting.
+  const wake = () => {
+    if (g.stopped || g.socket) return;
+    clearTimeout(g.retry);
+    g.tries = 0;
+    connect();
+  };
+  globalThis.addEventListener?.("online", wake);
+  globalThis.document?.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") wake();
+  });
   return {
     get host() {
       return g.host;

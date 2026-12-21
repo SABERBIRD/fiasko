@@ -192,6 +192,13 @@ function hostRun(env, run, meet, secret) {
     run,
     meet,
     guests,
+    // Back from sleep or offline: connect now instead of waiting.
+    wake() {
+      if (stopped || socket) return;
+      clearTimeout(retry);
+      tries = 0;
+      connect();
+    },
     stop() {
       stopped = true;
       clearTimeout(retry);
@@ -253,6 +260,9 @@ function hosting(env) {
     stop() {
       for (const h of live.values()) h.stop();
       live.clear();
+    },
+    wake() {
+      for (const h of live.values()) h.wake();
     },
     live,
   };

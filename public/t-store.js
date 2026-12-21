@@ -360,9 +360,11 @@ async function keepAwake() {
       wakeLock ??= await navigator.wakeLock?.request("screen");
   } catch {}
 }
+window.addEventListener("online", () => local?.host.wake());
 document.addEventListener("visibilitychange", () => {
   wakeLock = null;
   keepAwake();
+  if (document.visibilityState === "visible") local?.host.wake();
   if (document.visibilityState === "hidden") persistNow();
 });
 window.addEventListener("pagehide", () => persistNow());
