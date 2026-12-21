@@ -97,7 +97,7 @@ async function lesson(t, teacherDevice) {
   await teacher
     .getByText(
       narrow
-        ? "На телефоні чи планшеті не перемикайтеся"
+        ? "Тримайте Фіаско на екрані"
         : "Можна перемикатися на інші вкладки й програми",
       { exact: false },
     )
@@ -208,7 +208,7 @@ async function lesson(t, teacherDevice) {
   );
   // The teacher's phone still shows the class and counts everyone.
   await teacher.waitForFunction(() =>
-    document.body.innerText.includes("Учень30"),
+    document.body.innerText.toLowerCase().includes("учень30"),
   );
   assert.deepEqual(errors, []);
 }

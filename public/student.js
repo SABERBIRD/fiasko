@@ -1146,6 +1146,12 @@ function display(data, offline = false) {
     };
   const { draft, student, ...safe } = view;
   local.snapshot = safe;
+  // The questions stay on the phone with the answers, so the test opens
+  // again without a connection (owner's question, 21 December 2026).
+  if (bundle && !local.bundle) {
+    local.bundle = bundle;
+    persist();
+  }
   local.anchor = Date.now();
   if (!card) {
     locked = !!local.intent;
