@@ -1,39 +1,26 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { start } from "./dev.js";
+import { classroom } from "./localkit.js";
 import kit from "./testkit.js";
 
 const teacherKey = "Qw7eRt9yUi2oPa4sDf6gHj";
 const secretWords = ["Хмельницький", "Петренко", "1648", "утиски шляхти"];
 
 test("a whole lesson is stored and delivered sealed, scored in the teacher's browser", async (t) => {
-  const mf = await start(teacherKey);
-  t.after(() => mf.dispose());
-  const { origin } = await mf.ready;
-  const db = await mf.getD1Database("DB");
-  const call = async (path, body, method = "POST", cookie = "") => {
-    const res = await fetch(origin + "/api/" + path, {
-      method,
-      headers: { origin, cookie },
-      body: body === undefined ? undefined : JSON.stringify(body),
+  const c = await classroom(t);
+  const { origin } = c;
+  const db = c.server.env.DB;
+  const call = async (path, body) => {
+    const res = await c.site("/api/" + path, {
+      method: "POST",
+      body: JSON.stringify(body),
     });
-    const data = await res.json();
-    return { status: res.status, data };
+    return { status: res.status, data: await res.json() };
   };
-  const login = await fetch(origin + "/api/teacher/session", {
-    method: "POST",
-    headers: { origin },
-    body: JSON.stringify({
-      proof: createHash("sha256").update(teacherKey).digest("hex"),
-    }),
-  });
-  const cookie = login.headers.get("set-cookie").split(";")[0];
   const teacher = (path, body, method = "POST") =>
-    call("teacher/" + path, body, body === undefined ? "GET" : method, cookie);
+    c.teacher(path, body, body === undefined ? "GET" : method);
 
-  const { record, vault } = await kit.createVault(teacherKey);
-  assert.equal((await teacher("vault", { vault: record }, "PUT")).status, 201);
+  const { vault } = await kit.createVault(teacherKey);
 
   // Documents are sealed in the browser and bound to their kind and id.
   const q1 = {
@@ -227,11 +214,11 @@ test("a whole lesson is stored and delivered sealed, scored in the teacher's bro
   assert.equal(reported.status, 200);
   const marked = (await teacher("runs/r1/changes?after=0")).data.attempts[0];
   assert.deepEqual(marked.trap, { opened: 1, passed: 4, layer: "comment" });
+  // Levels are counted on the teacher's device, opens by the site.
   const stats = (await teacher("trap")).data;
-  assert.deepEqual(
-    stats.find((x) => x.layer === "comment"),
-    { layer: "comment", opens: 1, passed: 4 },
-  );
+  assert.equal(stats.find((x) => x.layer === "comment").passed, 4);
+  const site = await (await fetch(origin + "/api/trap")).json();
+  assert.deepEqual(site, [{ layer: "comment", opens: 1 }]);
   assert.equal(logged.data.gap, false);
   const done = await call("attempt", {
     token,
@@ -330,9 +317,9 @@ test("a whole lesson is stored and delivered sealed, scored in the teacher's bro
   // The review is a separate record and comes back with the attempt.
   assert.deepEqual(fresh.review, reviewBox);
 
-  // When the test is over the room writes two files to R2 and empties itself;
-  // opening the run again loads them back.
-  const rooms = await mf.getDurableObjectNamespace("ROOMS");
+  // When the test is over the room writes two files to the teacher's
+  // records and empties itself; opening the run again loads them back.
+  const rooms = c.server.env.ROOMS;
   const archived = await rooms
     .get(rooms.idFromName("r1"))
     .fetch("https://room/op", {
@@ -341,7 +328,7 @@ test("a whole lesson is stored and delivered sealed, scored in the teacher's bro
       body: JSON.stringify({ op: "archive" }),
     });
   assert.equal(archived.status, 200);
-  const files = await mf.getR2Bucket("FILES");
+  const files = c.server.env.FILES;
   const keys = (await files.list()).objects.map((o) => o.key).sort();
   assert.deepEqual(
     keys.filter((k) => k.startsWith("runs/")),
@@ -359,7 +346,8 @@ test("a whole lesson is stored and delivered sealed, scored in the teacher's bro
   assert.deepEqual(replayAgain.batches[0].box, replay.batches[0].box);
   assert.equal((await call("attempt", { token })).data.state, "done");
 
-  // Nothing readable is stored on the server: not in D1, not in the files.
+  // Nothing readable is stored even on the teacher's device: not in the
+  // records, not in the files (and the file saved to disk is sealed again).
   const dump = [];
   for (const table of ["docs", "run_index", "reviews", "media"])
     dump.push(
@@ -386,10 +374,7 @@ test("a whole lesson is stored and delivered sealed, scored in the teacher's bro
   assert.doesNotMatch(dump.join(" "), /scoring|room_scores|"correct"/);
 
   // After the retention period the history file goes; answers stay.
-  const worker = await mf.getWorker();
-  await worker.scheduled({
-    scheduledTime: new Date(Date.now() + 31 * 86400000),
-  });
+  await c.local.expireHistory(c.server.env, Date.now() + 31 * 86400000);
   assert.deepEqual(
     (await files.list({ prefix: "runs/" })).objects.map((o) => o.key),
     ["runs/pilot/r1/answers-v1.json.gz"],
@@ -402,25 +387,14 @@ test("a whole lesson is stored and delivered sealed, scored in the teacher's bro
 });
 
 test("locked answers cannot change, even sealed again", async (t) => {
-  const mf = await start(teacherKey);
-  t.after(() => mf.dispose());
-  const { origin } = await mf.ready;
-  const post = async (path, body, method = "POST", cookie = "") => {
-    const res = await fetch(origin + "/api/" + path, {
+  const c = await classroom(t);
+  const post = async (path, body, method = "POST") => {
+    const res = await c.site("/api/" + path, {
       method,
-      headers: { origin, cookie },
       body: JSON.stringify(body),
     });
     return { status: res.status, data: await res.json() };
   };
-  const login = await fetch(origin + "/api/teacher/session", {
-    method: "POST",
-    headers: { origin },
-    body: JSON.stringify({
-      proof: createHash("sha256").update(teacherKey).digest("hex"),
-    }),
-  });
-  const cookie = login.headers.get("set-cookie").split(";")[0];
   const { vault } = await kit.createVault(teacherKey);
   const q = {
     type: "single",
@@ -439,7 +413,7 @@ test("locked answers cannot change, even sealed again", async (t) => {
     options: { minutes: 5, shuffle: false, back: true, edit: false },
     vault,
   });
-  const { data } = await post("teacher/runs", request, "POST", cookie);
+  await post("teacher/runs", request);
   const joined = await post("join", { link: request.link });
   const bundle = await kit.openStudentBundle(runKey, joined.data.student);
   const pk = await kit.importPublicKey(bundle.publicKey);
@@ -451,7 +425,7 @@ test("locked answers cannot change, even sealed again", async (t) => {
       key: akey.box,
     })
   ).data;
-  await post("teacher/runs/r2", { action: "start" }, "PATCH", cookie);
+  await post("teacher/runs/r2", { action: "start" }, "PATCH");
   const view = (await post("attempt", { token, full: true })).data;
   const box = await kit.sealAnswer(pk, view.id, "x", ["a"]);
   const first = await post("attempt", {
@@ -491,28 +465,17 @@ test("locked answers cannot change, even sealed again", async (t) => {
   assert.equal(kept.status, 200, kept.data.error);
 });
 
-test("pictures are sealed files in R2 and continue from any byte", async (t) => {
-  const mf = await start(teacherKey);
-  t.after(() => mf.dispose());
-  const { origin } = await mf.ready;
-  const login = await fetch(origin + "/api/teacher/session", {
-    method: "POST",
-    headers: { origin },
-    body: JSON.stringify({
-      proof: createHash("sha256").update(teacherKey).digest("hex"),
-    }),
-  });
-  const cookie = login.headers.get("set-cookie").split(";")[0];
+test("pictures are sealed files and continue from any byte", async (t) => {
+  const c = await classroom(t);
   const bytes = crypto.getRandomValues(new Uint8Array(5000));
-  const put = await fetch(origin + "/api/teacher/media/picture0123456789", {
-    method: "PUT",
-    headers: { origin, cookie },
-    body: bytes,
-  });
+  const put = await c.server.request(
+    "media/picture0123456789",
+    "PUT",
+    undefined,
+    bytes,
+  );
   assert.equal(put.status, 201);
-  const back = await fetch(origin + "/api/teacher/media/picture0123456789", {
-    headers: { cookie },
-  });
+  const back = await c.server.request("media/picture0123456789");
   assert.deepEqual(new Uint8Array(await back.arrayBuffer()), bytes);
   const { vault } = await kit.createVault(teacherKey);
   const image = { id: "picture0123456789", key: "k", w: 40, h: 30, alt: "" };
@@ -526,17 +489,12 @@ test("pictures are sealed files in R2 and continue from any byte", async (t) => 
     options: { minutes: 5 },
     vault,
   });
-  const post = async (path, body, c = "") =>
-    fetch(origin + "/api/" + path, {
+  const post = async (path, body) =>
+    c.site("/api/" + path, {
       method: path.startsWith("teacher/runs/") ? "PATCH" : "POST",
-      headers: { origin, cookie: c },
       body: JSON.stringify(body),
     });
-  await fetch(origin + "/api/teacher/runs", {
-    method: "POST",
-    headers: { origin, cookie },
-    body: JSON.stringify(request),
-  });
+  await post("teacher/runs", request);
   const first = await (await post("join", { link: request.link })).json();
   const bundle = await kit.openStudentBundle(runKey, first.student);
   assert.deepEqual(bundle.items.x.image, image);
@@ -549,7 +507,7 @@ test("pictures are sealed files in R2 and continue from any byte", async (t) => 
     })
   ).json();
   assert.match(token, /^r3\./);
-  await post("teacher/runs/r3", { action: "start" }, cookie);
+  await post("teacher/runs/r3", { action: "start" });
   const rest = await post("attempt", { token, media: image.id, from: 1200 });
   assert.equal(rest.headers.get("X-Total-Length"), "5000");
   assert.deepEqual(

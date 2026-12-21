@@ -28,9 +28,11 @@ function localFiles(database) {
       if (!data) return null;
       const from = options?.range?.offset ?? 0;
       if (from > data.length) return null;
+      const part = data.subarray(from);
       return {
         size: data.length,
-        body: new Blob([data.subarray(from)]).stream(),
+        body: new Blob([part]).stream(),
+        arrayBuffer: async () => part.slice().buffer,
       };
     },
     async head(key) {
@@ -172,7 +174,9 @@ function roomState(database, onAlarm) {
 function localEnv(sqlite, saved) {
   saved ??= {};
   const home = openDatabase(sqlite, saved.home);
-  if (!home.run("SELECT name FROM sqlite_master WHERE name='owners'").rows.length)
+  if (
+    !home.run("SELECT name FROM sqlite_master WHERE name='owners'").rows.length
+  )
     home.script(homeSchema);
   home.script(filesTable);
   const rooms = new Map();

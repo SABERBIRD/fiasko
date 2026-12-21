@@ -58,10 +58,12 @@ const serverBody =
     .join("\n");
 writeFileSync(
   "dist/local.mjs",
-  serverBody + "\nexport { localServer, localEnv, openDatabase, teacherApi, guestLink, framer };\n",
+  serverBody +
+    "\nexport { localServer, localEnv, openDatabase, teacherApi, guestLink, framer, expireHistory };\n",
 );
 assets["/app.js"][1] = [
   plain("vault.js"),
+  plain("file.js"),
   "const LocalServer = (() => {\n" +
     serverBody +
     "\nreturn { localServer };\n})();",
@@ -191,7 +193,5 @@ writeFileSync(
   "const assets=" +
     JSON.stringify(assets) +
     ";\n" +
-    ["meet.js", "worker.js"]
-      .map((f) => readFileSync(f, "utf8"))
-      .join("\n"),
+    ["meet.js", "worker.js"].map((f) => readFileSync(f, "utf8")).join("\n"),
 );

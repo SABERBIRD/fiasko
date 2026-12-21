@@ -52,9 +52,13 @@ async function loadProfile() {
 async function saveProfile() {
   await localPut("profile", profile).catch(() => {});
 }
-// Starts the class server on this page with what this browser holds.
+// Starts the class server on this page with what this browser holds, or
+// with a file just opened.
+let nextData = null;
 async function startLocal(saved) {
   const sqlite = await loadSqlite();
+  saved ??= nextData;
+  nextData = null;
   saved ??= {
     home: await localGet("home").catch(() => null),
     rooms: (await localGet("rooms").catch(() => null)) ?? {},
@@ -92,126 +96,46 @@ function unsaved() {
 }
 
 // ---- The file ----
-const fileMagic = "FIASKO\n";
 function fileName() {
   const d = new Date();
   const pad = (n) => String(n).padStart(2, "0");
   return `Фіаско ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}-${pad(d.getMinutes())}.fiasko`;
 }
-async function packBytes(parts) {
-  const index = parts.map(([name, bytes]) => ({ name, size: bytes.length }));
-  const head = new TextEncoder().encode(JSON.stringify(index) + "\n");
-  const all = new Uint8Array(
-    head.length + parts.reduce((n, [, b]) => n + b.length, 0),
-  );
-  all.set(head);
-  let at = head.length;
-  for (const [, b] of parts) {
-    all.set(b, at);
-    at += b.length;
-  }
-  return all;
-}
-function unpackBytes(all) {
-  const nl = all.indexOf(10);
-  const index = JSON.parse(new TextDecoder().decode(all.subarray(0, nl)));
-  const out = {};
-  let at = nl + 1;
-  for (const { name, size } of index) {
-    out[name] = all.slice(at, at + size);
-    at += size;
-  }
-  return out;
-}
-async function squeeze(bytes, direction) {
-  const Stream =
-    direction === "in" ? window.CompressionStream : window.DecompressionStream;
-  const stream = new Blob([bytes]).stream().pipeThrough(new Stream("gzip"));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
-}
-// The file: a readable header (name, time, the wrapped keys) and the data,
-// encrypted with the account key.
 async function fileBytes() {
   await persistNow();
-  const snap = local.snapshot();
-  const parts = [["home", snap.home]];
-  for (const [id, bytes] of Object.entries(snap.rooms))
-    parts.push(["room:" + id, bytes]);
-  let plain = await packBytes(parts);
-  const compressed = !!window.CompressionStream;
-  if (compressed) plain = await squeeze(plain, "in");
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const sealedData = new Uint8Array(
-    await crypto.subtle.encrypt(
-      {
-        name: "AES-GCM",
-        iv,
-        additionalData: new TextEncoder().encode("fiasko-file-v1"),
-      },
-      keys.account,
-      plain,
-    ),
-  );
-  const header = new TextEncoder().encode(
-    fileMagic +
-      JSON.stringify({
-        format: "fiasko",
-        version: 1,
-        name: profile.name,
-        changed: profile.changed ?? Date.now(),
-        vault: profile.vault,
-        compressed,
-      }) +
-      "\n",
-  );
-  const out = new Uint8Array(header.length + 12 + sealedData.length);
-  out.set(header);
-  out.set(iv, header.length);
-  out.set(sealedData, header.length + 12);
-  return out;
+  return packFile(local.snapshot(), keys.account, profile);
 }
-// Reads the header only; the data opens with the password later.
-function readFileHeader(bytes) {
-  const magic = new TextEncoder().encode(fileMagic);
-  if (!magic.every((b, i) => bytes[i] === b))
-    throw Error("Це не файл Фіаско.");
-  const end = bytes.indexOf(10, magic.length);
-  let header;
-  try {
-    header = JSON.parse(
-      new TextDecoder().decode(bytes.subarray(magic.length, end)),
-    );
-  } catch {
-    throw Error("Файл пошкоджений.");
-  }
-  if (header.format !== "fiasko" || header.version !== 1 || !header.vault)
-    throw Error("Цей файл зроблено новішою версією Фіаско.");
-  return { header, body: bytes.subarray(end + 1) };
+// A file opened in this browser becomes its data.
+async function adoptFile(header, data, handle) {
+  local?.stop();
+  local = null;
+  nextData = data;
+  await localPut("home", data.home).catch(() => {});
+  await localPut("rooms", data.rooms).catch(() => {});
+  profile = {
+    name: header.name,
+    vault: header.vault,
+    changed: header.changed,
+    saved: header.changed,
+  };
+  await saveProfile();
+  fileHandle = handle ?? null;
+  await localPut("fileHandle", fileHandle).catch(() => {});
+  pendingFile = null;
 }
-async function openFileData(file, account) {
-  const { header, body } = file;
-  let plain;
-  try {
-    plain = new Uint8Array(
-      await crypto.subtle.decrypt(
-        {
-          name: "AES-GCM",
-          iv: body.subarray(0, 12),
-          additionalData: new TextEncoder().encode("fiasko-file-v1"),
-        },
-        account,
-        body.subarray(12),
-      ),
-    );
-  } catch {
-    throw Error("Файл пошкоджений або не підходить до пароля.");
-  }
-  if (header.compressed) plain = await squeeze(plain, "out");
-  const parts = unpackBytes(plain);
-  const rooms = {};
-  for (const [name, bytes] of Object.entries(parts))
-    if (name.startsWith("room:")) rooms[name.slice(5)] = bytes;
-  return { home: parts.home, rooms };
+function download(bytes) {
+  const url = URL.createObjectURL(
+    new Blob([bytes], { type: "application/octet-stream" }),
+  );
+  const a = h("a", { href: url, download: fileName() });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+// A separate copy (before another file replaces this browser's data).
+async function saveCopy() {
+  if (local && keys) download(await fileBytes());
 }
 // Save into the chosen file where the browser allows (Chrome, Edge), else a
 // new copy in Downloads. ask: the teacher pressed a button just now.
@@ -255,14 +179,7 @@ async function saveToFile({ ask = true } = {}) {
     }
   } else {
     if (!ask) return false;
-    const url = URL.createObjectURL(
-      new Blob([bytes], { type: "application/octet-stream" }),
-    );
-    const a = h("a", { href: url, download: fileName() });
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    download(bytes);
   }
   profile.saved = Math.max(profile.changed ?? 0, Date.now());
   await saveProfile();
@@ -368,6 +285,58 @@ function remindFile() {
   );
   m.dialog.classList.add("remind-file");
 }
+// Launching a class with changes not yet in the file: save first.
+function saveBeforeStart(title, facts) {
+  if (!unsaved()) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const m = modal(
+      title.length > 40 ? title.slice(0, 39) + "…" : title,
+      1,
+      h(
+        "dl",
+        { class: "facts" },
+        ...facts.flatMap(([k, v]) => [el("dt", k), el("dd", v)]),
+      ),
+      el(
+        "p",
+        "Перед стартом збережемо все у ваш файл, щоб результати класу точно не загубилися.",
+      ),
+      row(
+        button(
+          "Зберегти і почати",
+          async () => {
+            if (await saveToFile()) {
+              m.close();
+              resolve(true);
+            }
+          },
+          true,
+        ),
+        button("Скасувати", () => {
+          m.close();
+          resolve(false);
+        }),
+      ),
+    );
+    m.dialog.addEventListener("cancel", () => resolve(false));
+  });
+}
+// The class screen when time is up and the results are not in the file yet.
+function unsavedResults() {
+  if (!unsaved()) return null;
+  return h(
+    "div",
+    { class: "row unsaved-line" },
+    el("span", "Результати ще не збережено у файл."),
+    button(
+      "Зберегти",
+      async () => {
+        if (await saveToFile()) say("Збережено у файл.");
+      },
+      true,
+    ),
+  );
+}
 // While a class runs, the screen stays on (where the browser allows).
 let wakeLock = null;
 async function keepAwake() {
@@ -381,3 +350,4 @@ document.addEventListener("visibilitychange", () => {
   keepAwake();
   if (document.visibilityState === "hidden") persistNow();
 });
+window.addEventListener("pagehide", () => persistNow());

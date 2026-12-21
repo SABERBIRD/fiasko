@@ -1,7 +1,11 @@
 // A small sealed lesson for API tests: one written question, one learner.
 // site is localkit's site(): the teacher's device and the learners' links.
 import kit from "./testkit.js";
-export async function sealedLesson(site, teacherKey = "Fiasko-Test-Key-01", extra = {}) {
+export async function sealedLesson(
+  site,
+  teacherKey = "Fiasko-Test-Key-01",
+  extra = {},
+) {
   const { vault } = await kit.createVault(teacherKey);
   const runId = crypto.randomUUID();
   const { request, runKey } = await kit.prepareRun({
@@ -41,5 +45,14 @@ export async function sealedLesson(site, teacherKey = "Fiasko-Test-Key-01", extr
   const publicKey = await kit.importPublicKey(bundle.publicKey);
   const seat = bundle.roster[0].seat;
   const key = (await kit.newAttemptKey(publicKey)).box;
-  return { id: runId, link: request.link, vault, bundle, seat, key, join, runKey };
+  return {
+    id: runId,
+    link: request.link,
+    vault,
+    bundle,
+    seat,
+    key,
+    join,
+    runKey,
+  };
 }

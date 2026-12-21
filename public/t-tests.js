@@ -659,6 +659,19 @@ routes.launch = async (ticket, id) => {
             questionProblem(q) +
             ".",
         );
+    // Before a class starts, everything goes into the teacher's file once,
+    // so the class results surely end up there (docs/local-first.md).
+    const facts = [
+      [
+        "Клас",
+        c.value.name +
+          ", " +
+          countText(c.value.students?.length ?? 0, "учень", "учні", "учнів"),
+      ],
+      ["Питань", String(options.perStudent)],
+      ["Час", options.minutes + " хв"],
+    ];
+    if (!(await saveBeforeStart("Запуск: " + t.value.name, facts))) return;
     const runId = uuid();
     say("Готуємо зашифровані варіанти…");
     const { request } = await prepareRun({

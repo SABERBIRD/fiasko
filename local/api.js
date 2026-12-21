@@ -145,10 +145,18 @@ async function teacherApi(env, path, method = "GET", payload, bytes) {
       "Не знайдено.",
       404,
     );
-    if (kind === "docs" && !id) return await docs(sql, env.DB, method, body, now);
+    if (kind === "docs" && !id)
+      return await docs(sql, env.DB, method, body, now);
     if (kind === "media" && id) {
       if (method === "PUT")
-        return await storeMedia(env.FILES, sql, owner, id, { arrayBuffer: async () => bytes }, now);
+        return await storeMedia(
+          env.FILES,
+          sql,
+          owner,
+          id,
+          { arrayBuffer: async () => bytes },
+          now,
+        );
       if (method === "GET") return await mediaResponse(env.FILES, owner, id);
     }
     if (kind === "profiles" && !id)

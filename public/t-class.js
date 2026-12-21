@@ -116,7 +116,7 @@ routes.class = async (ticket, id) => {
   await refresh();
   if (ticket !== generation) return;
 
-  // ---- live connection, falling back to polling ----
+  // ---- live connection to the class room on this device ----
   let socket = null,
     poll = 0,
     timer = 0,
@@ -132,37 +132,23 @@ routes.class = async (ticket, id) => {
     }, ms);
   }
   function connect() {
-    if (closed || !window.WebSocket) return;
-    try {
-      socket = new WebSocket(
-        location.origin.replace(/^http/, "ws") +
-          "/api/teacher/runs/" +
-          id +
-          "/socket",
-      );
-    } catch {
-      return;
-    }
-    socket.onopen = () => socket.send(JSON.stringify({ t: "presence" }));
-    socket.onmessage = (e) => {
-      if (e.data === "pong") return;
+    if (closed) return;
+    socket = local.listen(id, (e) => {
       const m = JSON.parse(e.data);
       if (m.t === "presence") {
         seen = m.seen ?? {};
         state.offset = m.now - Date.now();
         paint();
       } else if (m.t === "changed") later(800);
-    };
-    socket.onclose = () => {
-      socket = null;
-      if (!closed) setTimeout(connect, 5000 + Math.random() * 5000);
-    };
+    });
+    socket.send(JSON.stringify({ t: "presence" }));
   }
   connect();
   later(socket ? 60000 : 10000);
+  // Presence is asked for again now and then: learners' pings arrive quietly.
   const keepAlive = setInterval(
-    () => socket?.readyState === 1 && socket.send("ping"),
-    50000,
+    () => socket?.send(JSON.stringify({ t: "presence" })),
+    15000,
   );
   timer = setInterval(() => paintTime(), 1000);
   onLeave(() => {
@@ -269,6 +255,12 @@ routes.class = async (ticket, id) => {
                 " хв",
             )
           : null,
+        (r.closed || passed >= total) && unsaved()
+          ? stack(
+              h("b", null, r.closed ? "Тест завершено." : "Час вийшов."),
+              unsavedResults(),
+            )
+          : null,
         r.closed
           ? null
           : button("+2 хв усім", async () => {
@@ -286,7 +278,7 @@ routes.class = async (ticket, id) => {
               "Результати",
             )
           : button(
-              "Завершити тест",
+              "Завершити і зберегти",
               async () => {
                 if (
                   !confirm(
@@ -295,6 +287,8 @@ routes.class = async (ticket, id) => {
                 )
                   return;
                 await api("runs/" + id, "PATCH", { action: "close" });
+                // The results go into the teacher's file at once.
+                await saveToFile().catch((e) => say(e.message));
                 go("#/results/" + id);
               },
               true,

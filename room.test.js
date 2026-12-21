@@ -1,157 +1,140 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { randomBytes, createHash } from "node:crypto";
-import { start } from "./dev.js";
+import { classroom } from "./localkit.js";
 import { sealedLesson } from "./fixture.js";
 
-// Waits for the next JSON message that matches.
-function next(ws, match, timeout = 15000, label = "message") {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(Error("no " + label)), timeout);
-    const on = (e) => {
-      if (typeof e.data !== "string" || e.data === "pong") return;
-      const m = JSON.parse(e.data);
-      if (!match(m)) return;
-      clearTimeout(timer);
-      ws.removeEventListener("message", on);
-      resolve(m);
-    };
-    ws.addEventListener("message", on);
+// Collects what the class screen hears from its class room.
+function screen(server, run) {
+  const heard = [];
+  const waiters = [];
+  const sock = server.listen(run, (e) => {
+    const m = JSON.parse(e.data);
+    heard.push(m);
+    for (const w of [...waiters]) if (w.match(m)) w.done(m);
   });
+  return {
+    sock,
+    heard,
+    next(match, label = "message", timeout = 10000) {
+      return new Promise((resolve, reject) => {
+        const w = {
+          match,
+          done: (m) => {
+            clearTimeout(timer);
+            waiters.splice(waiters.indexOf(w), 1);
+            resolve(m);
+          },
+        };
+        const timer = setTimeout(() => {
+          waiters.splice(waiters.indexOf(w), 1);
+          reject(Error("no " + label));
+        }, timeout);
+        waiters.push(w);
+      });
+    },
+    async presence(match) {
+      for (let i = 0; i < 40; i++) {
+        const got = this.next(
+          (m) => m.t === "presence" && match(m),
+          "presence",
+          500,
+        );
+        sock.send(JSON.stringify({ t: "presence" }));
+        try {
+          return await got;
+        } catch {}
+      }
+      throw Error("presence never matched");
+    },
+  };
 }
 
-// Pushes can race with the socket opening; ask again until it matches.
-async function presenceWhere(teacher, match) {
-  for (let i = 0; i < 20; i++) {
-    const got = next(teacher, (m) => m.t === "presence" && match(m), 1000);
-    teacher.send(JSON.stringify({ t: "presence" }));
-    try {
-      return await got;
-    } catch {}
-  }
-  throw Error("presence never matched");
-}
-test("one WebSocket per class: same answers as HTTP, presence and pushes", async (t) => {
-  const password = randomBytes(32).toString("hex");
-  const mf = await start(password);
-  t.after(() => mf.dispose());
-  const { origin } = await mf.ready;
-  const login = await fetch(origin + "/api/teacher/session", {
-    method: "POST",
-    headers: { origin },
-    body: JSON.stringify({
-      proof: createHash("sha256").update(password).digest("hex"),
-    }),
-  });
-  const cookie = login.headers.get("set-cookie").split(";")[0];
-  const write = async (path, b, method = "POST") => {
-    const res = await fetch(origin + "/api/teacher/" + path, {
-      method,
-      headers: { origin, cookie },
-      body: JSON.stringify(b),
-    });
-    const data = await res.json();
-    assert.ok(res.ok, path + " " + data.error);
-    return data;
-  };
-  const { id, link, seat, key } = await sealedLesson(origin, cookie, password);
-  const join = (b) =>
-    fetch(origin + "/api/join", {
-      method: "POST",
-      headers: { origin },
-      body: JSON.stringify({ link, ...b }),
-    }).then((r) => r.json());
-  const { token } = await join({ seat, key });
+test("the class on the teacher's device: meeting point, presence, pokes, links", async (t) => {
+  const c = await classroom(t);
+  const { id, link, seat, key } = await sealedLesson(c.site);
+  const teacher = screen(c.server, id);
+  assert.deepEqual((await teacher.presence(() => true)).seen, {});
 
-  const upgrade = async (path, headers) => {
-    const res = await mf.dispatchFetch(origin + path, {
-      headers: { Upgrade: "websocket", origin, ...headers },
-    });
-    return res;
-  };
-  // Wrong token, missing origin, agents: refused before any socket opens.
-  assert.equal(
-    (
-      await upgrade("/api/attempt/socket", {
-        "Sec-WebSocket-Protocol": "fiasko, " + "0".repeat(72),
-      })
-    ).status,
-    403,
-  );
-  assert.equal(
-    (
-      await mf.dispatchFetch(origin + "/api/attempt/socket", {
-        headers: {
-          Upgrade: "websocket",
-          "Sec-WebSocket-Protocol": "fiasko, " + token,
-        },
-      })
-    ).status,
-    403,
-  );
-  assert.equal(
-    (await upgrade("/api/teacher/runs/" + id + "/socket", {})).status,
-    401,
-  );
+  let pokes = 0;
+  const learner = c.learner(link, {}, { onpoke: () => pokes++ });
+  const join = await learner.request("join", { link, seat, key });
+  assert.equal(join.status, 200, join.data.error);
+  const { token } = join.data;
 
-  const teacherRes = await upgrade("/api/teacher/runs/" + id + "/socket", {
-    cookie,
-  });
-  assert.equal(teacherRes.status, 101);
-  const teacher = teacherRes.webSocket;
-  teacher.accept();
-  const firstPresence = next(teacher, (m) => m.t === "presence");
-  teacher.send(JSON.stringify({ t: "presence" }));
-  const first = await firstPresence;
-  assert.deepEqual(first.seen, {});
-
-  const studentRes = await upgrade("/api/attempt/socket", {
-    "Sec-WebSocket-Protocol": "fiasko, " + token,
-  });
-  assert.equal(studentRes.status, 101);
-  assert.equal(studentRes.headers.get("sec-websocket-protocol"), "fiasko");
-  const student = studentRes.webSocket;
-  student.accept();
-  const online = await presenceWhere(
-    teacher,
+  // A request reaches the class room; the class screen hears about it and
+  // sees the learner as present.
+  const changed = teacher.next((m) => m.t === "changed", "changed");
+  const first = await learner.request("attempt", { token });
+  assert.equal(first.status, 200);
+  assert.equal(first.data.state, "waiting");
+  const online = await teacher.presence(
     (m) => Object.keys(m.seen).length === 1,
   );
-  const attempt = Object.keys(online.seen)[0];
+  assert.equal((await changed).attempt, Object.keys(online.seen)[0]);
 
-  // A request over the socket gets exactly what HTTP returns.
-  const http = await (
-    await fetch(origin + "/api/attempt", {
-      method: "POST",
-      headers: { origin },
-      body: JSON.stringify({ token }),
-    })
-  ).json();
-  const changed = next(teacher, (m) => m.t === "changed", 15000, "changed");
-  student.send(JSON.stringify({ t: "request", id: 7, body: { token } }));
-  const reply = await next(student, (m) => m.t === "reply", 15000, "reply 7");
-  assert.equal(reply.id, 7);
-  assert.equal(reply.status, 200);
-  assert.equal(reply.data.state, http.state);
-  assert.equal((await changed).attempt, attempt);
-
-  // The teacher starts the test: the student's page is told at once.
-  const poke = next(student, (m) => m.t === "poke", 15000, "poke");
-  await write("runs/" + id, { action: "start" }, "PATCH");
-  await poke;
-  student.send(JSON.stringify({ t: "request", id: 8, body: { token } }));
+  // The teacher starts the test: the learner's page is told at once.
+  await c.teacher("runs/" + id, { action: "start" }, "PATCH");
+  for (let i = 0; i < 50 && !pokes; i++)
+    await new Promise((r) => setTimeout(r, 100));
+  assert.ok(pokes > 0, "learner was not poked");
   assert.equal(
-    (await next(student, (m) => m.t === "reply" && m.id === 8)).data.state,
+    (await learner.request("attempt", { token })).data.state,
     "active",
   );
 
-  // Pings are answered without waking the room.
-  const pong = new Promise((resolve) =>
-    student.addEventListener("message", (e) => e.data === "pong" && resolve()),
-  );
-  student.send("ping");
-  await pong;
+  // A token of another run is refused by this run's host.
+  const other = await learner.request("attempt", {
+    token: "x".repeat(36) + ".abc",
+  });
+  assert.equal(other.status, 403);
 
-  student.close(1000, "done");
-  await presenceWhere(teacher, (m) => Object.keys(m.seen).length === 0);
-  teacher.close(1000, "done");
+  // Nobody else can host this class: the meeting point keeps the first
+  // host's secret.
+  const meet = [...c.server.host.live.values()][0].meet;
+  const intruder = await new Promise((resolve) => {
+    const ws = new WebSocket(
+      c.origin.replace("http", "ws") +
+        "/api/meet?room=" +
+        meet +
+        "&role=host&proof=" +
+        "0".repeat(64),
+    );
+    ws.onopen = () => (ws.close(), resolve("open"));
+    ws.onerror = () => resolve("refused");
+  });
+  assert.equal(intruder, "refused");
+
+  // A new link: the old one no longer lets anyone in, the new one does.
+  const rotated = await c.teacher("runs/" + id, { action: "rotate" }, "PATCH");
+  assert.equal(rotated.status, 200, rotated.data.error);
+  assert.ok(rotated.data.link);
+  const stale = await learner.request("join", { link, seat, key });
+  assert.equal(stale.status, 404);
+  const fresh = c.learner(rotated.data.link);
+  const again = await fresh.request("join", { link: rotated.data.link });
+  assert.equal(again.status, 200, again.data.error);
+  // The learner who is in keeps working through the old link's meeting point.
+  assert.equal((await learner.request("attempt", { token })).status, 200);
+
+  // Closing the page drops the learner from presence.
+  learner.close();
+  fresh.close();
+  await teacher.presence((m) => Object.keys(m.seen).length === 0);
+  teacher.sock.close();
+
+  // What the page saves opens again: the run and the learner's attempt are
+  // still there, and learners reach the reopened class.
+  const saved = c.server.snapshot();
+  assert.ok(saved.rooms[id]);
+  c.server.stop();
+  const d = await classroom(t, saved);
+  const runs = await d.teacher("runs");
+  assert.deepEqual(
+    runs.data.map((r) => r.id),
+    [id],
+  );
+  const back = d.learner(rotated.data.link);
+  const resumed = await back.request("attempt", { token });
+  assert.equal(resumed.status, 200, resumed.data.error);
+  assert.equal(resumed.data.state, "active");
 });

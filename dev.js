@@ -23,7 +23,10 @@ export async function start(persist = false) {
   )
     await db
       .prepare(
-        readFileSync("migrations/0011_trap.sql", "utf8").replace(/^--.*\n/gm, ""),
+        readFileSync("migrations/0011_trap.sql", "utf8").replace(
+          /^--.*\n/gm,
+          "",
+        ),
       )
       .run();
   return mf;

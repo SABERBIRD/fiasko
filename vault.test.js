@@ -33,7 +33,7 @@ test("the teacher key creates and later unlocks the same vault", async () => {
   assert.equal(again.fingerprint, vault.fingerprint);
   await assert.rejects(
     unlockVault("Zz3dEf6hIj9kLm2nOp5qRs", record),
-    /Ключ не підходить/,
+    /Пароль не підходить/,
   );
 });
 
@@ -73,43 +73,6 @@ test("pictures are sealed as bytes with their own key", async () => {
   const bytes = new Uint8Array([137, 80, 78, 71, 1, 2, 3]);
   const box = await sealBytes(key, bytes);
   assert.deepEqual(await openBytes(key, box), bytes);
-});
-
-test("the Worker stores the wrapped keys once and never sees the key", async (t) => {
-  const { start } = await import("./dev.js");
-  const mf = await start(teacherKey);
-  t.after(() => mf.dispose());
-  const { origin } = await mf.ready;
-  const post = (path, body, cookie = "", method = "POST") =>
-    fetch(origin + "/api/teacher/" + path, {
-      method,
-      headers: { origin, cookie },
-      body: JSON.stringify(body),
-    });
-  assert.equal((await post("session", { password: teacherKey })).status, 400);
-  const login = await post("session", { proof: await keyProof(teacherKey) });
-  assert.equal(login.status, 200);
-  const cookie = login.headers.get("set-cookie").split(";")[0];
-  const get = async () =>
-    (
-      await fetch(origin + "/api/teacher/vault", { headers: { cookie } })
-    ).json();
-  assert.deepEqual(await get(), {});
-  const { record } = await createVault(teacherKey);
-  assert.equal(
-    (await post("vault", { vault: record }, cookie, "PUT")).status,
-    201,
-  );
-  assert.equal(
-    (await post("vault", { vault: record }, cookie, "PUT")).status,
-    409,
-  );
-  const stored = (await get()).vault;
-  assert.deepEqual(stored, record);
-  const db = await mf.getD1Database("DB");
-  const raw = (await db.prepare("SELECT data FROM vaults").first()).data;
-  assert.doesNotMatch(raw, new RegExp(teacherKey));
-  await unlockVault(teacherKey, stored);
 });
 
 test("pictures in chunks open piece by piece, as they arrive", async () => {

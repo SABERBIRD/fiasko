@@ -1,7 +1,13 @@
 // Loads the browser modules the way the build joins them (one scope, no
 // imports), so Node tests run the same code the pages run.
 import { readFileSync } from "node:fs";
-const files = ["vault.js", "selection.js", "attempt.js", "sealing.js"];
+const files = [
+  "vault.js",
+  "selection.js",
+  "attempt.js",
+  "sealing.js",
+  "file.js",
+];
 let code = "";
 const names = new Set();
 for (const f of files) {

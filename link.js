@@ -268,7 +268,8 @@ function guestLink(link, { onpoke, onstate } = {}) {
         g.waiting.set(id, done);
         const frames = fr.frames({ t: "q", id, route, body });
         // Until the teacher's page is there, the request waits.
-        if (!g.host) g.queue.push(() => g.waiting.has(id) && send(frames, done));
+        if (!g.host)
+          g.queue.push(() => g.waiting.has(id) && send(frames, done));
         else send(frames, done);
       });
     },

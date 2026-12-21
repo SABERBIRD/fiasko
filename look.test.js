@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { randomBytes } from "node:crypto";
 import { start } from "./dev.js";
 
 const css = readFileSync("public/style.css", "utf8");
@@ -58,7 +57,7 @@ test("windows round only the top corners, at a quarter of the title bar", () => 
 });
 
 test("fonts are served from the site itself", async (t) => {
-  const mf = await start(randomBytes(32).toString("hex"));
+  const mf = await start();
   t.after(() => mf.dispose());
   const { origin } = await mf.ready;
   const style = await (await fetch(origin + "/style.css")).text();

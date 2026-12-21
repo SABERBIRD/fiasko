@@ -54,9 +54,12 @@ async function request(route, data) {
     );
   }
   if (m.status >= 400)
-    throw Object.assign(Error(m.data?.error || "Помилка на комп’ютері вчителя."), {
-      code: m.status,
-    });
+    throw Object.assign(
+      Error(m.data?.error || "Помилка на комп’ютері вчителя."),
+      {
+        code: m.status,
+      },
+    );
   return m.data;
 }
 

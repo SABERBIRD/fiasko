@@ -52,10 +52,10 @@ function hostRun(env, run, meet, secret) {
         res = Response.json({ error: "Завеликий запит." }, { status: 400 });
       else if (m.route === "join") {
         // Only the run's current link lets new learners in.
-        const known = env.home.run("SELECT 1 FROM run_index WHERE id=? AND link=?", [
-          run,
-          await digest(clean(m.body.link)),
-        ]).rows.length;
+        const known = env.home.run(
+          "SELECT 1 FROM run_index WHERE id=? AND link=?",
+          [run, await digest(clean(m.body.link))],
+        ).rows.length;
         if (!known)
           res = Response.json(
             { error: "Вхід закрито або посилання застаріло." },
@@ -63,10 +63,10 @@ function hostRun(env, run, meet, secret) {
           );
         else
           res = await env.ROOMS.get(run).fetch("https://room/op", {
-          method: "POST",
-          headers: { "X-Run": run },
-          body: JSON.stringify({ op: "join", body: m.body, agent: g.agent }),
-        });
+            method: "POST",
+            headers: { "X-Run": run },
+            body: JSON.stringify({ op: "join", body: m.body, agent: g.agent }),
+          });
       } else if (String(m.body.token ?? "").split(".")[0] !== run)
         res = Response.json(
           { error: "Доступ припинено. Зверніться до вчителя." },
@@ -96,13 +96,23 @@ function hostRun(env, run, meet, secret) {
           a.last = Date.now();
           g.ws.serializeAttachment(a);
         }
-        res = await r.operation({ op: "attempt", body: m.body, agent: g.agent });
+        res = await r.operation({
+          op: "attempt",
+          body: m.body,
+          agent: g.agent,
+        });
         env.changed?.();
-        r.tellTeachers({ t: "changed", attempt: g.ws?.deserializeAttachment()?.attempt });
+        r.tellTeachers({
+          t: "changed",
+          attempt: g.ws?.deserializeAttachment()?.attempt,
+        });
       }
     } catch (e) {
       console.error(e);
-      res = Response.json({ error: "Помилка на пристрої вчителя." }, { status: 500 });
+      res = Response.json(
+        { error: "Помилка на пристрої вчителя." },
+        { status: 500 },
+      );
     }
     let data;
     if (res.headers.get("X-Total-Length") !== null && res.ok) {
@@ -121,9 +131,7 @@ function hostRun(env, run, meet, secret) {
       g.peer = peer(
         (s) => {
           if (socket?.readyState === 1)
-            socket.send(
-              JSON.stringify({ t: "to", id, m: JSON.stringify(s) }),
-            );
+            socket.send(JSON.stringify({ t: "to", id, m: JSON.stringify(s) }));
         },
         (frame) => g.framer.receive(frame),
       );
@@ -138,7 +146,10 @@ function hostRun(env, run, meet, secret) {
     socket.onopen = () => {
       tries = 0;
       clearInterval(ping);
-      ping = setInterval(() => socket?.readyState === 1 && socket.send("ping"), 45000);
+      ping = setInterval(
+        () => socket?.readyState === 1 && socket.send("ping"),
+        45000,
+      );
     };
     socket.onmessage = (e) => {
       if (e.data === "pong") return;
@@ -148,7 +159,8 @@ function hostRun(env, run, meet, secret) {
       } catch {
         return;
       }
-      if (m.t === "guests") for (const g of m.guests ?? []) guest(g.id, g.agent);
+      if (m.t === "guests")
+        for (const g of m.guests ?? []) guest(g.id, g.agent);
       else if (m.t === "guest") {
         drop(m.id);
         guest(m.id, m.agent);

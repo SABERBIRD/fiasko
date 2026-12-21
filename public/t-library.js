@@ -549,7 +549,19 @@ routes.settings = async (ticket) => {
   try {
     days = (await api("privacy")).days;
   } catch {}
-  const trap = await api("trap").catch(() => []);
+  // Opens are counted by the site for everyone, levels by this device for
+  // the teacher's own learners.
+  const mine = await api("trap").catch(() => []);
+  const site = await fetch("/api/trap", { credentials: "omit" })
+    .then((r) => r.json())
+    .catch(() => []);
+  const trap = [...new Set([...site, ...mine].map((r) => r.layer))].map(
+    (layer) => ({
+      layer,
+      opens: site.find((r) => r.layer === layer)?.opens ?? 0,
+      passed: mine.find((r) => r.layer === layer)?.passed ?? 0,
+    }),
+  );
   if (ticket !== generation) return;
   const theme = savedTheme();
   const radios = Object.entries({
@@ -662,11 +674,32 @@ routes.settings = async (ticket) => {
       ),
       stack(
         win(
+          "ваш файл",
+          1,
+          el(
+            "p",
+            "Тести, класи й результати лежать у цьому браузері та у вашому файлі. Щоб працювати на іншому пристрої, відкрийте там свій файл.",
+          ),
+          row(
+            button(
+              "Зберегти у файл",
+              async () => {
+                if (await saveToFile()) say("Збережено у файл.");
+              },
+              true,
+            ),
+            button("Відкрити інший файл", async () => {
+              const picked = await pickFile();
+              if (picked) await openPicked(picked);
+            }),
+          ),
+        ),
+        win(
           "безпека",
           2,
-          el("p", "Дані зашифровані вашим ключем учителя."),
+          el("p", "Дані зашифровані вашим паролем."),
           muted(
-            "Сервер не бачить ні питань, ні відповідей. Якщо ключ загубити, дані не повернути.",
+            "Сайт не бачить ні питань, ні відповідей: учні з’єднуються з вашим пристроєм напряму. Якщо пароль забути, дані не повернути.",
           ),
         ),
         trapWindow(trap),
@@ -674,8 +707,11 @@ routes.settings = async (ticket) => {
           "вихід",
           4,
           button("Вийти", async () => {
-            await api("session", "DELETE").catch(() => {});
+            await persistNow();
             await forgetKeys();
+            local?.stop();
+            local = null;
+            keys = null;
             login();
           }),
         ),
@@ -694,7 +730,7 @@ const trapNames = {
   other: "інше",
 };
 function trapWindow(rows) {
-  const total = rows.reduce((n, r) => n + r.opens, 0);
+  const total = rows.reduce((n, r) => n + r.opens + r.passed, 0);
   return win(
     "пастка для ШІ · 30 днів",
     3,
@@ -709,8 +745,8 @@ function trapWindow(rows) {
               "tr",
               null,
               h("th", { scope: "col" }, "Звідки"),
-              h("th", { scope: "col" }, "Відкрили гру"),
-              h("th", { scope: "col" }, "Рівнів пройдено"),
+              h("th", { scope: "col" }, "Відкрили гру на сайті"),
+              h("th", { scope: "col" }, "Рівнів пройшли ваші учні"),
             ),
           ),
           h(
@@ -728,6 +764,6 @@ function trapWindow(rows) {
           ),
         )
       : el("p", "Гру ще ніхто не відкривав."),
-    muted("Лише числа по всьому сайту, без імен і пристроїв."),
+    muted("Лише числа, без імен і пристроїв."),
   );
 }

@@ -24,7 +24,10 @@ test("bare public pages and refusing self-announced AI agents", async (t) => {
   // The meeting point accepts only pages of this site.
   const foreign = await new Promise((resolve) => {
     const ws = new globalThis.__BaseWebSocket(
-      origin.replace("http", "ws") + "/api/meet?room=" + "a".repeat(64) + "&role=guest",
+      origin.replace("http", "ws") +
+        "/api/meet?room=" +
+        "a".repeat(64) +
+        "&role=guest",
       { headers: { origin: "https://evil.example" } },
     );
     ws.onopen = () => (ws.close(), resolve("open"));

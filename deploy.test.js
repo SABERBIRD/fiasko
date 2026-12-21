@@ -61,8 +61,7 @@ test("Deploy twice, preserve data and reject an unrelated Worker", async (t) => 
         );
         // The meeting class is created once; later uploads carry no migration.
         if (worker?.migration_tag) assert.equal(meta.migrations, undefined);
-        else
-          assert.deepEqual(meta.migrations.new_sqlite_classes, ["Meeting"]);
+        else assert.deepEqual(meta.migrations.new_sqlite_classes, ["Meeting"]);
         worker = {
           id: "fiasko",
           tags: meta.tags,

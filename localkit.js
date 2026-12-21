@@ -37,11 +37,12 @@ export async function classroom(t, saved = null) {
     await new Promise((r) => setTimeout(r, 50));
     await mf.dispose();
   });
-  function learner(link, headers = {}) {
+  function learner(link, headers = {}, events) {
     const key = link + "|" + JSON.stringify(headers);
-    if (!links.has(key)) {
+    if (!links.has(key) || events) {
       pending.push(headers);
-      links.set(key, local.guestLink(link));
+      links.get(key)?.close();
+      links.set(key, local.guestLink(link, events));
     }
     return links.get(key);
   }

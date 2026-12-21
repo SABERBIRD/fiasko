@@ -257,7 +257,7 @@ export async function unlockVault(teacherKey, record) {
   try {
     accountRaw = await open(wrap, record.account, "account");
   } catch {
-    throw Error("Ключ не підходить до збережених даних.");
+    throw Error("Пароль не підходить.");
   }
   const account = await importAesKey(accountRaw);
   const privatePkcs8 = await open(account, record.privateKey, "private");

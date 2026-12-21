@@ -1,6 +1,8 @@
-// The main path in a real browser: the teacher signs in, makes a class and a
-// test, opens the run; a learner on a phone joins, answers and hands in; the
-// teacher sees the results, one learner's work and its replay. Runs where a
+// The main path in a real browser: the teacher registers, makes a class and a
+// test, opens the run; a learner on a phone joins (through the meeting point
+// and a direct channel to the teacher's page), answers and hands in; the
+// teacher sees the results, one learner's work and its replay, saves the
+// file and opens it in another browser with the password. Runs where a
 // Chromium is installed (CI sets CHROMIUM); skipped elsewhere.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -9,30 +11,47 @@ import { chromium } from "playwright-core";
 import { start } from "./dev.js";
 
 const executablePath = process.env.CHROMIUM || "/usr/bin/chromium";
-const key = "Lm4nB6vC8xZ1qW3eR5tY7u";
+const password = "Вишня весна 2026";
 
 test(
   "teacher and learner in Chromium",
   { skip: !existsSync(executablePath) && "no Chromium here" },
   async (t) => {
-    const mf = await start(key);
+    const mf = await start();
     t.after(() => mf.dispose());
     const origin = String(await mf.ready).replace(/\/$/, "");
     const browser = await chromium.launch({ executablePath });
     t.after(() => browser.close());
     const errors = [];
-    // The clipboard is replaced, so the copied link can be read back.
-    const clipboard = () => {
+    // The clipboard is replaced, so the copied link can be read back; the
+    // file pickers are replaced, so the saved file can be read back and
+    // opened again (a real picker is a window outside the page).
+    const clipboard = (file) => {
       Object.defineProperty(navigator, "clipboard", {
         value: {
           writeText: async (text) => (window.__clip = text),
           readText: async () => "",
         },
       });
+      const handle = {
+        queryPermission: async () => "granted",
+        requestPermission: async () => "granted",
+        createWritable: async () => ({
+          write: async (bytes) => (window.__saved = new Uint8Array(bytes)),
+          close: async () => {},
+        }),
+        getFile: async () =>
+          new File(
+            [new Uint8Array(file ?? [])],
+            "Фіаско 2026-12-21 16-05.fiasko",
+          ),
+      };
+      window.showSaveFilePicker = async () => handle;
+      window.showOpenFilePicker = async () => [handle];
     };
-    const open = async (options) => {
+    const open = async (options, file) => {
       const context = await browser.newContext(options);
-      await context.addInitScript(clipboard);
+      await context.addInitScript(clipboard, file);
       const page = await context.newPage();
       page.setDefaultTimeout(10000);
       page.on("pageerror", (e) => errors.push(e.message));
@@ -46,10 +65,19 @@ test(
       page.getByRole("button", { name, exact: true }).click();
 
     await teacher.goto(origin + "/teacher");
-    await teacher.getByLabel("Ключ учителя").fill(key);
-    await button(teacher, "Увійти");
+    await teacher.getByText("Вітаю!").waitFor();
+    await button(teacher, "Зареєструватися");
+    await teacher.getByLabel("Ім’я або логін").fill("Олена Петрівна");
+    await teacher.locator("input[name=password]").fill(password);
+    await button(teacher, "Показати");
+    assert.equal(
+      await teacher.locator("input[name=password]").getAttribute("type"),
+      "text",
+    );
+    await button(teacher, "Зареєструватися");
     await teacher.getByText("Мої тести").first().waitFor();
-    // The key is remembered on this device: a reload opens straight away.
+    // This device is remembered: a reload opens straight away.
+    await teacher.waitForTimeout(1000);
     await teacher.reload();
     await teacher.getByText("Мої тести").first().waitFor();
 
@@ -73,6 +101,8 @@ test(
     await teacher.getByText("Поясніть причину.").first().waitFor();
     await button(teacher, "Далі: запуск");
     await button(teacher, "Відкрити вхід для учнів");
+    // Changes not in the file yet: it is saved before the class starts.
+    await button(teacher, "Зберегти і почати");
     await button(teacher, "Копіювати посилання");
     const link = await teacher.evaluate(() => window.__clip);
     assert.match(link, /\/join#.+\..+\..+/);
@@ -123,6 +153,28 @@ test(
     await teacher.getByRole("link", { name: "Відтворити роботу" }).click();
     await teacher.getByText("журнал подій").waitFor();
     await teacher.getByText("здав роботу").waitFor();
+    // The file: saved, then opened in another browser with the password.
+    await teacher.evaluate(() => (location.hash = "#/settings"));
+    await button(teacher, "Зберегти у файл");
+    await teacher.getByText("Збережено у файл.").waitFor();
+    const saved = await teacher.evaluate(() => Array.from(window.__saved));
+    assert.equal(String.fromCharCode(...saved.slice(0, 6)), "FIASKO");
+    const laptop = await open(
+      { viewport: { width: 1280, height: 800 } },
+      saved,
+    );
+    await laptop.goto(origin + "/teacher");
+    await button(laptop, "Відкрити мій файл");
+    assert.equal(
+      await laptop.getByLabel("Ім’я або логін").inputValue(),
+      "Олена Петрівна",
+    );
+    await laptop.locator("input[name=password]").fill("не той пароль");
+    await button(laptop, "Увійти");
+    await laptop.getByText("Пароль не підходить.").waitFor();
+    await laptop.locator("input[name=password]").fill(password);
+    await button(laptop, "Увійти");
+    await laptop.getByText("Козацтво").first().waitFor();
     // The agent game opens under its own strict page rules.
     await phone.goto(origin + "/play?from=button");
     await button(phone, "Почати гру");
