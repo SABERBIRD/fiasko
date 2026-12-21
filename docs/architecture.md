@@ -121,6 +121,18 @@ Now the build writes the site's files to `dist/site` and the deploy script uploa
 - The deploy script sends only files Cloudflare does not have yet; the local copy (dev.js, tests) uses the same routing through Miniflare.
 - Next ceiling after this: Durable Object requests of the meeting points (100,000 a day, separate count). Measure before changing anything.
 
+## The shared free limit (owner's yes, 21 December 2026, «все роби»)
+
+Status: built in the work branch.
+
+The 100,000 Worker requests a day are one limit for the whole site, shared by all teachers together, not one per teacher. The site shows it and protects running lessons:
+
+- **Reading the number.** `.github/workflows/usage.yml` runs `scripts/usage.js` every 15 minutes on GitHub (free for a public repository, nothing from the limit). It asks Cloudflare's GraphQL analytics (`workersInvocationsAdaptive`, sum of requests since 00:00 UTC for the account) and writes one row into D1 (`usage`, migration 0012). The token needs **Account Analytics: Read**; the workflow uses `CLOUDFLARE_ANALYTICS_TOKEN` if set, otherwise the deploy token. Without that permission it writes nothing and the site says the numbers are still being collected. Analytics run a few minutes behind.
+- **Home page.** No scripts (docs/agents.md, measure 1), so the bar is a picture: `/api/usage.svg`, drawn by the Worker in the device's light or dark colours, 20 blocks, the reset time in Kyiv time (02:00 in winter, 03:00 in summer). One Worker request per view, cached 2 minutes. Text under it says the limit is shared by all teachers.
+- **Before a class opens** («Відкрити вхід для учнів»): the teacher's page asks `/api/usage` (one request). From 80% a window warns and says roughly how much this lesson takes (about 3 requests per learner plus a few for the teacher); the teacher decides. From 95% a window says no new class today and when it can be opened. If Cloudflare already refuses (429), the same window shows. Unknown numbers never stop a class.
+- **On the meeting point.** From 95% the Worker marks the teacher's connection and a meeting point that has no teacher yet refuses it (meet.js). Classes that already have a teacher, and all learners, keep connecting, so the last 5% is left for lessons already running. Lessons are never cut on purpose.
+- Data older than 3 hours counts as unknown; a new UTC day counts as 0%.
+
 ### Paid plan (owner, 21 December 2026: only a note for the future)
 
 Workers Paid ($5 a month) removes the daily stop. The owner does not want any card, payment or paid-plan code now («навіть якщо таке буде, це буде дуже нескоро»). Nothing in the site or the code depends on it. Revisit only when the free limit is really reached.

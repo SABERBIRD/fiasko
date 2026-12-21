@@ -15,7 +15,7 @@ No measure stops a determined student completely. An agent that looks at the scr
 
 ### 1. Bare public pages
 
-- The home page (`/`) says only that this is a testing site, a few words about the design and a link to the repository, plus a plain link to the teacher's cabinet. No sign-in form for students, no list of tests, no scripts.
+- The home page (`/`) says only that this is a testing site, a few words about the design and a link to the repository, plus a plain link to the teacher's cabinet. No sign-in form for students, no list of tests, no scripts. The shared free limit is shown as a picture (`/api/usage.svg`), not by a script (docs/architecture.md).
 - The teacher's cabinet lives at `/teacher`.
 - Every page sends `X-Robots-Tag: noindex, nofollow`. `robots.txt` disallows everything except the home page.
 - Link previews (Open Graph, Twitter cards) carry the site name only, never a test title, class name or teacher name.

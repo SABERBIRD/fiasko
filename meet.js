@@ -43,6 +43,9 @@ export class Meeting {
       const kept = await this.state.storage.get("proof");
       if (!/^[0-9a-f]{64}$/.test(proof) || (kept && kept !== proof))
         return new Response("Доступ заборонено.", { status: 403 });
+      // The shared free limit is almost used up: no new classes today.
+      if (!kept && req.headers.get("X-Full") === "1")
+        return new Response("Ліміт вичерпано.", { status: 429 });
       if (!kept) await this.state.storage.put("proof", proof);
       // One host at a time: a newer tab takes over.
       for (const old of this.hosts())

@@ -293,6 +293,82 @@ function remindFile() {
   m.dialog.classList.add("remind-file");
 }
 // Launching a class with changes not yet in the file: save first.
+// The shared free limit (docs/architecture.md, «The shared free limit»):
+// from 80% the teacher is warned before opening a class, from 95% no new
+// class is opened today. Unknown numbers never stop a class.
+async function limitCheck(learners) {
+  let u;
+  try {
+    const res = await fetch("/api/usage", { credentials: "omit" });
+    // Cloudflare itself refuses once the whole limit is used up.
+    u = res.status === 429 ? { known: true, percent: 100 } : await res.json();
+  } catch {
+    return true;
+  }
+  if (!u?.known || u.percent < 80) return true;
+  const reset = new Date(
+    u.reset ?? new Date().setUTCHours(24, 0, 0, 0),
+  ).toLocaleTimeString("uk", { hour: "2-digit", minute: "2-digit" });
+  return new Promise((resolve) => {
+    const done = (answer) => {
+      m.close();
+      resolve(answer);
+    };
+    const m =
+      u.percent >= 95
+        ? modal(
+            "відкрити вхід для учнів",
+            2,
+            el("p", h("b", null, "Сьогодні новий клас уже не відкрити.")),
+            el(
+              "p",
+              "Спільний безкоштовний ліміт на сьогодні майже скінчився. Решту ми лишаємо для уроків, які вже йдуть, щоб їх не обірвати.",
+            ),
+            el(
+              "p",
+              "Новий клас можна відкрити після " +
+                reset +
+                ". Ваші тести й результати на місці.",
+            ),
+            row(button("Зрозуміло", () => done(false), true)),
+          )
+        : modal(
+            "відкрити вхід для учнів",
+            4,
+            el(
+              "p",
+              h(
+                "b",
+                null,
+                "Спільний безкоштовний ліміт на сьогодні майже вичерпано: всі вчителі разом використали " +
+                  u.percent +
+                  "%.",
+              ),
+            ),
+            el(
+              "p",
+              "Урок для класу з " +
+                learners +
+                " учнів забере приблизно " +
+                Math.max(0.1, (learners * 3 + 5) / 1000)
+                  .toFixed(1)
+                  .replace(".", ",") +
+                "%.",
+            ),
+            el(
+              "p",
+              "Якщо ліміт скінчиться під час уроку, учні, які вже в тесті, пишуть далі. А той, хто закриє сторінку чи втратить зв’язок, зможе повернутися лише після " +
+                reset +
+                ".",
+            ),
+            row(
+              button("Відкрити вхід для учнів", () => done(true), true),
+              button("Скасувати", () => done(false)),
+            ),
+          );
+    m.dialog.addEventListener("cancel", () => resolve(false));
+  });
+}
 function saveBeforeStart(title, facts) {
   if (!unsaved()) return Promise.resolve(true);
   return new Promise((resolve) => {

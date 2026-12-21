@@ -54,6 +54,105 @@ async function iceServers(env) {
     return stun;
   }
 }
+// The shared free limit (docs/architecture.md, «The shared free limit»): one
+// row written every 15 minutes from Cloudflare's analytics. The Workers free
+// plan allows 100,000 requests a day for the whole account, reset at 00:00
+// UTC. From 80% teachers are warned before opening a class; from 95% new
+// classes are not opened, so the rest is left for classes already running.
+const dailyLimit = 100000;
+let usageCache = { until: 0, value: null };
+async function usage(env) {
+  if (usageCache.until > Date.now()) return usageCache.value;
+  const now = Date.now();
+  const midnight = new Date(now);
+  midnight.setUTCHours(24, 0, 0, 0);
+  let value = { known: false, percent: 0, reset: midnight.getTime() };
+  try {
+    const row = env.DB
+      ? await env.DB.prepare(
+          "SELECT day,requests,read_at FROM usage WHERE id=1",
+        ).first()
+      : null;
+    const today = new Date(now).toISOString().slice(0, 10);
+    // Analytics older than 3 hours say nothing reliable about now.
+    if (row && now - row.read_at < 3 * 3600000)
+      value = {
+        known: true,
+        percent:
+          row.day === today
+            ? Math.min(100, Math.round((row.requests / dailyLimit) * 100))
+            : 0,
+        reset: value.reset,
+        read: row.read_at,
+      };
+  } catch {}
+  usageCache = { until: Date.now() + 60000, value };
+  return value;
+}
+// The home page has no scripts (docs/agents.md, measure 1), so the bar is a
+// picture drawn here, in the device's light or dark colours.
+function usageSvg(u) {
+  const time = new Intl.DateTimeFormat("uk-UA", {
+    timeZone: "Europe/Kyiv",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(u.reset);
+  const state = !u.known
+    ? "unknown"
+    : u.percent >= 95
+      ? "out"
+      : u.percent >= 80
+        ? "low"
+        : "ok";
+  const head = {
+    unknown: "Дані про ліміт ще збираються",
+    ok: "Сьогодні всі вчителі разом використали " + u.percent + "%",
+    low: "Сьогодні всі вчителі разом використали " + u.percent + "%",
+    out: "Спільний ліміт на сьогодні вичерпано",
+  }[state];
+  const line = {
+    unknown: "Ліміт оновлюється щоночі о " + time + ".",
+    ok: "Ліміт оновлюється щоночі о " + time + ".",
+    low: "Ліміту лишилось мало. Він оновиться о " + time + ".",
+    out: "Новий клас можна відкрити після " + time + ".",
+  }[state];
+  const on = u.known ? Math.round(u.percent / 5) : 0;
+  const cells = Array.from(
+    { length: 20 },
+    (_, i) =>
+      '<rect x="' +
+      (6 + i * 25.4) +
+      '" y="34" width="21.4" height="18" class="' +
+      (i < on ? "on" : "off") +
+      '"/>',
+  ).join("");
+  return (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 82" role="img"><title>' +
+    head +
+    ". " +
+    line +
+    "</title><style>" +
+    "text{font:15px system-ui,sans-serif;fill:#2b1745}.h{font-weight:700}" +
+    ".frame{fill:#f1e2ff;stroke:#2b1745;stroke-width:2}.off{fill:none;stroke:rgba(43,23,69,.18)}" +
+    ".on{stroke:#2b1745;fill:" +
+    { unknown: "#14a3a8", ok: "#14a3a8", low: "#ffa41b", out: "#b3261e" }[
+      state
+    ] +
+    "}@media(prefers-color-scheme:dark){text{fill:#f4eaff}.frame{fill:#3b2d58;stroke:#05030a}" +
+    ".off{stroke:rgba(244,234,255,.18)}.on{stroke:#05030a;fill:" +
+    { unknown: "#0f7f84", ok: "#0f7f84", low: "#c97a00", out: "#ff9a8f" }[
+      state
+    ] +
+    "}}</style>" +
+    '<text class="h" x="2" y="18">' +
+    head +
+    '</text><rect class="frame" x="1" y="29" width="518" height="28"/>' +
+    cells +
+    '<text x="2" y="77">' +
+    line +
+    "</text></svg>"
+  );
+}
 async function meet(req, env, url) {
   if (req.headers.get("Upgrade") !== "websocket")
     return reply({ error: "Потрібне постійне з’єднання." }, 426);
@@ -66,6 +165,10 @@ async function meet(req, env, url) {
   if (!env.MEET) return reply({ error: "Зв’язок недоступний." }, 503);
   const headers = new Headers(req.headers);
   headers.set("X-Agent", role === "guest" && signedAgent(req) ? "1" : "0");
+  // From 95% of the shared limit a new class is not opened; classes that
+  // already have a teacher keep working (meet.js).
+  const u = role === "host" ? await usage(env) : null;
+  headers.set("X-Full", u?.known && u.percent >= 95 ? "1" : "0");
   return env.MEET.get(env.MEET.idFromName(room)).fetch(
     new Request(req.url, { headers }),
   );
@@ -120,6 +223,20 @@ export default {
         .all();
       return reply(results);
     }
+    if (url.pathname === "/api/usage" && req.method === "GET")
+      return reply(await usage(env), 200, {
+        "Cache-Control": "public, max-age=120",
+      });
+    if (url.pathname === "/api/usage.svg" && req.method === "GET")
+      return new Response(usageSvg(await usage(env)), {
+        headers: {
+          ...robots,
+          "Content-Type": "image/svg+xml; charset=utf-8",
+          "Cache-Control": "public, max-age=120",
+          "Content-Security-Policy":
+            "default-src 'none'; style-src 'unsafe-inline'",
+        },
+      });
     if (url.pathname === "/api/ice" && req.method === "GET")
       return reply({ iceServers: await iceServers(env) });
     return reply({ error: "Не знайдено." }, 404);

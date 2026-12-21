@@ -671,6 +671,7 @@ routes.launch = async (ticket, id) => {
       ["Питань", String(options.perStudent)],
       ["Час", options.minutes + " хв"],
     ];
+    if (!(await limitCheck(c.value.students?.length || 30))) return;
     if (!(await saveBeforeStart("Запуск: " + t.value.name, facts))) return;
     const runId = uuid();
     say("Готуємо зашифровані варіанти…");

@@ -157,3 +157,7 @@ Terminal:
 - No blur, backdrop filters, soft shadows or continuous animation. Shadows are hard offsets. Backgrounds, grids and scan lines are static and painted once.
 - Glitches: a single terminal row shifts for a fraction of a second every few seconds, using `transform` only. The terminal cursor blinks. Both stop under `prefers-reduced-motion`.
 - Keep the student page small: no images except question pictures, only the needed font files, no framework.
+
+## Home page (approved 21 December 2026)
+
+Mockup: https://claude.ai/artifact/BoKVBijJPaZ1YqTWxQ9PDZ. One window «фіаско»: logo, one line on what the site is («Короткі тести на уроці. Безкоштовно, без реклами, без акаунтів для учнів.»), four short points (joining by link or QR from any phone, answers kept on the learner's phone, live answers and replay, tests and results stay with the teacher), «Кабінет учителя», link to the code. A second window «спільний безкоштовний ліміт»: the bar picture, «Сьогодні всі вчителі разом використали N%», the reset time, and the line that the limit is one for the whole site, shared by all teachers. Follows the device's light or dark theme without a script. The two windows before opening a class (from 80% and 95%) are described in architecture.md, «The shared free limit».

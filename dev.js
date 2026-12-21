@@ -25,19 +25,23 @@ export async function start(persist = false) {
     durableObjectsPersist: persist ? ".local" : false,
   });
   const db = await mf.getD1Database("DB");
-  if (
-    !(await db
-      .prepare("SELECT name FROM sqlite_master WHERE name='trap_stats'")
-      .first())
-  )
-    await db
-      .prepare(
-        readFileSync("migrations/0011_trap.sql", "utf8").replace(
-          /^--.*\n/gm,
-          "",
-        ),
-      )
-      .run();
+  // What the Worker keeps in D1: the agent game's counters and the shared
+  // free limit.
+  for (const [table, file] of [
+    ["trap_stats", "0011_trap.sql"],
+    ["usage", "0012_usage.sql"],
+  ])
+    if (
+      !(await db
+        .prepare("SELECT name FROM sqlite_master WHERE name=?")
+        .bind(table)
+        .first())
+    )
+      await db
+        .prepare(
+          readFileSync("migrations/" + file, "utf8").replace(/^--.*\n/gm, ""),
+        )
+        .run();
   return mf;
 }
 if (import.meta.main) {

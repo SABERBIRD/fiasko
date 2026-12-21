@@ -174,6 +174,45 @@
   --term-scan: rgba(0, 0, 0, 0.28);
   --on: #ffffff;
 }
+/* Pages without scripts (the home page) follow the device directly. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --bg: linear-gradient(135deg, #2a1638 0%, #1d1a3d 55%, #10283a 100%);
+    --grid: rgba(255, 255, 255, 0.06);
+    --window: #2a2140;
+    --soft: #3b2d58;
+    --ink: #f4eaff;
+    --muted: #c9b8e4;
+    --outline: #05030a;
+    --hair: rgba(244, 234, 255, 0.18);
+    --t1: #7b3fe4;
+    --t2: #c81ba8;
+    --t3: #0f7f84;
+    --t4: #c97a00;
+    --t1-ink: #ffffff;
+    --t2-ink: #ffffff;
+    --t3-ink: #ffffff;
+    --t4-ink: #1a1024;
+    --primary: #ff5fe0;
+    --primary-ink: #1a0f26;
+    --selected: #55306e;
+    --logo: #ff8ae8;
+    --danger: #ff9a8f;
+    --ok: #7fe0c6;
+    --notice: #ffd84d;
+    --notice-ink: #2b1d00;
+    --term-bg: #0b0702;
+    --term-text: #ffb000;
+    --term-dim: #b07800;
+    --term-accent: #ffd36b;
+    --term-glow: 0 0 5px rgba(255, 176, 0, 0.45);
+    --term-edge: inset 0 0 60px rgba(0, 0, 0, 0.85);
+    --term-scan: rgba(0, 0, 0, 0.28);
+    --on: #ffffff;
+  }
+}
+
 * {
   box-sizing: border-box;
 }
@@ -1305,4 +1344,34 @@ form.bare {
 .qitem .qdone {
   color: var(--ok);
   font-size: 0.85rem;
+}
+
+/* Home page (docs/design.md, «Home page»): no scripts, so it follows the
+   device's theme through this media query. */
+.home {
+  max-width: 38rem;
+  margin: 2rem auto;
+}
+.home .logo {
+  font-size: 1.6rem;
+  margin: 0.3rem 0 0.2rem;
+}
+.home .lead {
+  font-size: 1.15rem;
+  font-weight: 500;
+}
+.home .plus {
+  margin: 0.2rem 0;
+  padding-left: 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.small {
+  font-size: 0.875rem;
+}
+.home .usage {
+  display: block;
+  width: 100%;
+  height: auto;
 }
