@@ -167,7 +167,7 @@ async function mainPath(t, pages, errors, notes, wires) {
     await teacher
       .getByLabel("Текст питань")
       .fill(
-        "? У якому році почалося повстання?\n- 1647\n+ 1648\n- 1649\n\n? Поясніть причину.\n~\n",
+        "? У якому році почалося повстання?\n- 1647\n+ 1648\n- 1649\n\n? Поясніть причину.\n~\n\n? Розташуйте події по порядку.\n> Зборівський договір\n> Переяславська рада\n> Полтавська битва\n",
       );
     await button(teacher, "Додати");
     await teacher.getByText("Поясніть причину.").first().waitFor();
@@ -192,20 +192,59 @@ async function mainPath(t, pages, errors, notes, wires) {
     await phone.getByText("чекаємо початку").waitFor();
 
     await button(teacher, "Почати для всіх");
-    await phone.getByText("питання 1 з 2").waitFor({ timeout: 20000 });
+    await phone.getByText("питання 1 з 3").waitFor({ timeout: 20000 });
+    // Each question: a written one, a choice, or a sequence of taps in the
+    // answer grid (no dragging).
     const answer = async () => {
       const area = phone.locator("textarea");
-      if (await area.count()) await area.fill("Утиски шляхти");
-      else await phone.getByText("1648", { exact: true }).click();
+      if (await area.count()) return area.fill("Утиски шляхти");
+      if (await phone.locator(".grid-answer").count()) {
+        for (const row of [1, 2, 3])
+          await phone
+            .locator(`.grid-answer tbody tr:nth-child(${row}) button`)
+            .nth(row - 1)
+            .click();
+        return;
+      }
+      await phone.getByText("1648", { exact: true }).click();
     };
+    const title = async () =>
+      (await phone.locator(".tb span").first().textContent()).trim();
     await answer();
+    // A message to all learners appears on top of the question.
+    await teacher
+      .getByLabel("Повідомлення всім учням")
+      .fill("У питанні 5 помилка, пропустіть");
+    await button(teacher, "Надіслати всім");
+    await phone
+      .getByText("У питанні 5 помилка, пропустіть")
+      .waitFor({ timeout: 20000 });
+    await phone
+      .locator(".notice-all")
+      .getByRole("button", { name: "Закрити" })
+      .click();
     // Back and Next stay at the bottom of the phone screen.
     const next = phone.getByRole("button", { name: "Далі", exact: true });
     const box = await next.boundingBox();
     assert.ok(box.y + box.height > 844 - 140, "Далі is at the bottom");
+    // Question 2 is left without an answer; «Далі» on the last question
+    // comes back to it.
     await next.click();
-    await phone.getByText("питання 2 з 2").waitFor();
+    await phone.getByText("питання 2 з 3").waitFor();
+    await next.click();
+    await phone.getByText("питання 3 з 3").waitFor();
     await answer();
+    await next.click();
+    await phone.getByText("питання 2 з 3").waitFor();
+    await answer();
+    // «Список питань» shows every question answered.
+    await button(phone, "Список питань");
+    assert.equal(await phone.locator(".qlist .qdone").count(), 3);
+    await phone
+      .locator(".qlist")
+      .getByRole("button", { name: "Закрити" })
+      .click();
+    assert.match(await title(), /питання 2 з 3/);
     // The teacher leaves the class screen: the room counts by itself.
     await teacher.evaluate(() => (location.hash = "#/tests"));
     await button(phone, "Здати роботу");

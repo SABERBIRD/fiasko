@@ -325,6 +325,7 @@ function waiting(data) {
   ).split(" ")[0];
   phone(
     topBar(false),
+    allNote,
     win(
       data.state === "pending" ? "чекаємо вчителя" : "чекаємо початку",
       3,
@@ -532,6 +533,8 @@ function render() {
     q.prompt,
   );
   body.push(prompt);
+  const aloud = readAloud(q, p);
+  if (aloud) body.push(aloud);
   if (q.image && q.type !== "point")
     body.push(pictureFrame(q.image, studentBytes));
   if (q.type === "written") {
@@ -646,6 +649,7 @@ function render() {
     ...body,
   );
   const move = (to, jump = false) => {
+    window.speechSynthesis?.cancel?.();
     local.position = to;
     local.furthest = Math.max(local.furthest, to);
     colourIndex++;
@@ -653,33 +657,164 @@ function render() {
     render();
     window.scrollTo(0, 0);
   };
+  // After the last question «Далі» goes to the first one still without an
+  // answer, or to handing in when all have one (docs/design.md, Agreed
+  // additions). Only where going back is allowed.
+  const handIn = () => confirm("Здати роботу остаточно?") && freeze("submit");
+  const nextOpen = () =>
+    view.plan.findIndex((x, i) => i !== index && local.draft[x.id] == null);
+  const last = index + 1 >= view.plan.length;
   const navRow = h(
     "div",
     { class: "row", style: "flex-wrap: nowrap" },
     view.back && index > 0
       ? button("Назад", () => move(index - 1), false, { style: "flex: 1" })
       : h("span", { style: "flex: 1" }),
-    index + 1 < view.plan.length
+    !last
       ? button("Далі", () => move(index + 1), true, { style: "flex: 1" })
-      : h("span", { style: "flex: 1" }),
+      : view.back && !locked
+        ? button(
+            "Далі",
+            () => {
+              const j = nextOpen();
+              if (j >= 0) move(j, true);
+              else
+                confirm(
+                  "Усі питання мають відповідь. Здати роботу остаточно?",
+                ) && freeze("submit");
+            },
+            true,
+            { style: "flex: 1" },
+          )
+        : h("span", { style: "flex: 1" }),
   );
   phone(
     topBar(true),
     offlineNote,
+    allNote,
     card,
     h("div", { style: "flex: 1" }),
     h(
       "div",
       { class: "foot" },
       navRow,
-      locked
-        ? null
-        : button(
-            "Здати роботу",
-            () => confirm("Здати роботу остаточно?") && freeze("submit"),
-          ),
+      view.back && view.plan.length > 1
+        ? button("Список питань", () => questionList(index, move))
+        : null,
+      locked ? null : button("Здати роботу", handIn),
     ),
   );
+}
+// Read aloud (docs/design.md, Agreed additions): the device's own voice
+// reads the question and its options, only when pressed. Hidden without a
+// Ukrainian voice and when text masking against AI is on.
+function ukrainianVoice() {
+  try {
+    return window.speechSynthesis
+      ?.getVoices()
+      .find((v) => /^uk/i.test(v.lang || ""));
+  } catch {
+    return null;
+  }
+}
+window.speechSynthesis?.addEventListener?.("voiceschanged", () => {
+  const b = document.querySelector(".aloud");
+  if (b) b.hidden = !ukrainianVoice();
+});
+function readAloud(q, p) {
+  if (
+    !window.speechSynthesis ||
+    !window.SpeechSynthesisUtterance ||
+    bundle?.mask
+  )
+    return null;
+  const b = button("Прочитати вголос", () => {
+    const synth = window.speechSynthesis;
+    if (synth.speaking) {
+      synth.cancel();
+      b.textContent = "Прочитати вголос";
+      return;
+    }
+    const lines = [q.prompt];
+    if (q.type === "match" || q.type === "order") {
+      const { rows, cols } = gridParts(q, p);
+      if (q.type === "match")
+        for (const r of rows) lines.push(r.label + ". " + r.text);
+      for (const c of cols) lines.push(c.label + ". " + c.text);
+    } else
+      for (const [i, oid] of p.options.entries()) {
+        const o = q.options.find((x) => x.id === oid);
+        if (o?.text) lines.push("Варіант " + (i + 1) + ". " + o.text);
+      }
+    const speech = new SpeechSynthesisUtterance(lines.join(".\n"));
+    const voice = ukrainianVoice();
+    if (voice) speech.voice = voice;
+    speech.lang = "uk-UA";
+    speech.onend = speech.onerror = () => (b.textContent = "Прочитати вголос");
+    b.textContent = "Зупинити читання";
+    synth.speak(speech);
+  });
+  b.classList.add("aloud", "tool");
+  b.hidden = !ukrainianVoice();
+  return b;
+}
+// «Список питань»: the learner's questions in their own order, each marked
+// answered or not; a tap opens one.
+function questionList(index, move) {
+  // A plain overlay rather than <dialog>: iOS 15.0–15.3 have no showModal.
+  const dialog = h("div", {
+    class: "qlist",
+    role: "dialog",
+    "aria-modal": "true",
+    "aria-label": "Список питань",
+  });
+  const close = () => {
+    document.removeEventListener("keydown", onKey);
+    dialog.remove();
+  };
+  const onKey = (e) => e.key === "Escape" && close();
+  document.addEventListener("keydown", onKey);
+  const items = view.plan.map((p, i) => {
+    const q = bundle.items[p.id];
+    const done = local.draft[p.id] != null;
+    const prompt = String(q?.prompt ?? "").replace(/\s+/g, " ");
+    const b = button(
+      "",
+      () => {
+        close();
+        if (i !== index) move(i, true);
+      },
+      false,
+      {
+        class: "qitem" + (i === index ? " here" : ""),
+        "aria-current": i === index ? "true" : null,
+      },
+    );
+    b.append(
+      h("b", null, String(i + 1)),
+      h(
+        "span",
+        { class: "qtext" },
+        prompt.length > 70 ? prompt.slice(0, 69) + "…" : prompt,
+      ),
+      h(
+        "span",
+        { class: done ? "qdone" : "qopen" },
+        done ? "✓ є відповідь" : "без відповіді",
+      ),
+    );
+    return b;
+  });
+  dialog.append(
+    win(
+      "список питань",
+      3,
+      h("div", { class: "stack" }, ...items),
+      button("Закрити", close),
+    ),
+  );
+  document.body.append(dialog);
+  dialog.querySelector(".here")?.focus();
 }
 // Matching and sequence (docs/design.md, Agreed additions): a grid like the
 // NMT answer sheet. Rows are the numbered left items (or places 1, 2, 3…),
@@ -929,8 +1064,43 @@ const offlineNote = h(
   "Немає інтернету. Відповіді збережені на телефоні й відправляться самі.",
 );
 
+// The teacher's message to all (docs/design.md, Agreed additions): on top of
+// the question until the learner closes it; a closed one stays closed.
+const allNote = h("div", { class: "notice-all", role: "alert", hidden: true });
+let messageId = null;
+async function showMessage(m) {
+  if (!m?.id || m.id === messageId) return;
+  messageId = m.id;
+  const seenKey = storageKey + ":message";
+  try {
+    if (localStorage.getItem(seenKey) === m.id) return;
+  } catch {}
+  try {
+    const { text } = await open(
+      await importAesKey(hashParts.runKey),
+      m.box,
+      "message",
+    );
+    allNote.replaceChildren(
+      h(
+        "p",
+        null,
+        h("b", null, "Від учителя: "),
+        String(text ?? "").slice(0, 200),
+      ),
+      button("Закрити", () => {
+        allNote.hidden = true;
+        try {
+          localStorage.setItem(seenKey, m.id);
+        } catch {}
+      }),
+    );
+    allNote.hidden = false;
+  } catch {}
+}
 function display(data, offline = false) {
   if (stopped) return;
+  if (data.message) showMessage(data.message);
   if (data.state === "done") return showReceipt(data);
   if (data.state === "pending" || data.state === "waiting")
     return waiting(data);

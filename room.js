@@ -397,9 +397,11 @@ export class ClassRoom {
     if (m.op === "join") return admission(sql, m.body, now, m.agent);
     if (m.op === "attempt") {
       await this.recordTrap(m.body, now);
-      return this.withCounts(
-        m.body,
-        await student(sql, m.body, now, db, m.agent),
+      return this.withMessage(
+        await this.withCounts(
+          m.body,
+          await student(sql, m.body, now, db, m.agent),
+        ),
       );
     }
     if (m.op === "create")
@@ -413,6 +415,22 @@ export class ClassRoom {
     // The rest is the teacher's, for this run only.
     const row = await sql("SELECT owner FROM runs WHERE id=?", m.id).first();
     requireValue(row && row.owner === m.owner, "Не знайдено.", 404);
+    // A message to all learners (docs/design.md, Agreed additions): one
+    // line, sealed with the run key in the teacher's page, kept until the
+    // test ends; every learner's page gets it with its next answer.
+    if (m.op === "teacher" && m.body?.action === "message") {
+      const run = await sql("SELECT closed FROM runs WHERE id=?", m.id).first();
+      requireValue(!run.closed, "Тест уже завершено.");
+      this.meta(
+        "message",
+        JSON.stringify({
+          id: crypto.randomUUID(),
+          at: now,
+          box: m.body.box === null ? null : sealed(m.body.box, 4000),
+        }),
+      );
+      return reply({});
+    }
     if (m.op === "teacher") {
       const res = await classroom({
         sql,
@@ -451,6 +469,21 @@ export class ClassRoom {
       );
     if (m.op === "erase") return eraseSeats(sql, db, m.id, m.body.seats);
     throw reply({ error: "Не знайдено." }, 404);
+  }
+  // The teacher's message to all goes along with every answer to a learner
+  // who is still working.
+  async withMessage(res) {
+    const kept = this.meta("message");
+    if (!kept || !res.ok || res.headers.get("X-Total-Length") !== null)
+      return res;
+    const data = await res
+      .clone()
+      .json()
+      .catch(() => null);
+    if (!data || !["waiting", "active"].includes(data.state)) return res;
+    const message = JSON.parse(kept);
+    if (!message.box) return res;
+    return reply({ ...data, message: { id: message.id, box: message.box } });
   }
   // Counts for the learner (docs/encryption.md, "Counts for the learner"). On
   // handing in, the page sends its choices for questions with a right answer:

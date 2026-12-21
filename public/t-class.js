@@ -175,6 +175,50 @@ routes.class = async (ticket, id) => {
   const timeBox = el("div");
   const learnerBox = el("div");
   const joinBox = el("div");
+  // A message to all learners: one line on top of their question until they
+  // close it. Sealed with the run key, like the questions.
+  const messageBox = el("div");
+  let lastMessage = null;
+  function paintMessage() {
+    if (state.run.closed) return messageBox.replaceChildren();
+    const text = h("input", {
+      maxlength: "200",
+      placeholder: "Наприклад: у питанні 5 помилка, пропустіть його",
+      "aria-label": "Повідомлення всім учням",
+    });
+    const send = form(
+      "Надіслати всім",
+      async () => {
+        const line = text.value.trim();
+        if (!line) throw Error("Напишіть повідомлення.");
+        await api("runs/" + id, "PATCH", {
+          action: "message",
+          box: await seal(own.runKeyObject, { text: line }, "message"),
+        });
+        lastMessage = { text: line, at: Date.now() };
+        paintMessage();
+      },
+      text,
+    );
+    send.classList.add("bare");
+    messageBox.replaceChildren(
+      win(
+        "повідомлення всім",
+        3,
+        send,
+        lastMessage
+          ? muted(
+              "Надіслано о " +
+                timeOf(lastMessage.at) +
+                ": «" +
+                lastMessage.text +
+                "»",
+            )
+          : muted("Учні побачать його над питанням, поки не закриють."),
+      ),
+    );
+  }
+  paintMessage();
   function paintTime() {
     const r = state.run;
     if (!r.started) {
@@ -620,7 +664,7 @@ routes.class = async (ticket, id) => {
     h(
       "div",
       { class: "cols side-left" },
-      stack(timeBox, learnerBox, joinBox),
+      stack(timeBox, messageBox, learnerBox, joinBox),
       stack(tableBox, summaryBox),
     ),
   );

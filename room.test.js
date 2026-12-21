@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { classroom } from "./localkit.js";
 import { sealedLesson } from "./fixture.js";
+import kit from "./testkit.js";
 
 // Collects what the class screen hears from its class room.
 function screen(server, run) {
@@ -51,7 +52,7 @@ function screen(server, run) {
 
 test("the class on the teacher's device: meeting point, presence, pokes, links", async (t) => {
   const c = await classroom(t);
-  const { id, link, seat, key } = await sealedLesson(c.site);
+  const { id, link, seat, key, runKey } = await sealedLesson(c.site);
   const teacher = screen(c.server, id);
   assert.deepEqual((await teacher.presence(() => true)).seen, {});
 
@@ -83,6 +84,32 @@ test("the class on the teacher's device: meeting point, presence, pokes, links",
   assert.equal(
     (await learner.request("attempt", { token })).data.state,
     "active",
+  );
+
+  // A message to all: sealed with the run key, poked to the learner, and
+  // given with every answer while the test goes on.
+  const runKeyObject = await kit.importAesKey(runKey);
+  const before = pokes;
+  const sent = await c.teacher(
+    "runs/" + id,
+    {
+      action: "message",
+      box: await kit.seal(
+        runKeyObject,
+        { text: "У питанні 5 помилка" },
+        "message",
+      ),
+    },
+    "PATCH",
+  );
+  assert.equal(sent.status, 200, sent.data.error);
+  for (let i = 0; i < 50 && pokes === before; i++)
+    await new Promise((r) => setTimeout(r, 100));
+  assert.ok(pokes > before, "learner was not told about the message");
+  const told = (await learner.request("attempt", { token })).data.message;
+  assert.equal(
+    (await kit.open(runKeyObject, told.box, "message")).text,
+    "У питанні 5 помилка",
   );
 
   // A token of another run is refused by this run's host.
