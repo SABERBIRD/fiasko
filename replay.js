@@ -128,10 +128,14 @@ function validSnapshot(ids, draft) {
           ? typeof v === "string" && v.length <= 20000
           : q.type === "point"
             ? v === null || (Number.isFinite(v?.x) && Number.isFinite(v?.y))
-            : Array.isArray(v) &&
-              new Set(v).size === v.length &&
-              (q.type !== "single" || v.length <= 1) &&
-              v.every((x) => q.options.some((o) => o.id === x)))
+            : q.type === "match" || q.type === "order"
+              ? Array.isArray(v) &&
+                v.length <= 20 &&
+                v.every((x) => typeof x === "string" && x.length <= 80)
+              : Array.isArray(v) &&
+                new Set(v).size === v.length &&
+                (q.type !== "single" || v.length <= 1) &&
+                v.every((x) => q.options.some((o) => o.id === x)))
       );
     })
   );
@@ -249,6 +253,20 @@ export function replayStep(previous, e, ids) {
       if (e.checked) checked.add(e.option);
       else checked.delete(e.option);
       set(q.options.filter((o) => checked.has(o.id)).map((o) => o.id));
+      break;
+    }
+    case "pair": {
+      // Matching or sequence: a row gets a column, or none.
+      if (
+        (q?.type !== "match" && q?.type !== "order") ||
+        typeof e.row !== "string" ||
+        (e.col !== null && typeof e.col !== "string")
+      )
+        return missing();
+      const rest = (answer ?? []).filter(
+        (x) => x.slice(0, x.indexOf(":")) !== e.row,
+      );
+      set(e.col === null ? rest : [...rest, e.row + ":" + e.col]);
       break;
     }
     case "clear":

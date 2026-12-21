@@ -578,6 +578,15 @@ function render() {
         update(pt, { kind: "point", x: pt.x, y: pt.y }),
       ),
     );
+  } else if (q.type === "match" || q.type === "order") {
+    body.push(
+      hint(
+        q.type === "match"
+          ? "Для кожної цифри оберіть літеру"
+          : "Для кожного місця оберіть літеру: що перше, що друге…",
+      ),
+      gridPicker(q, p, answer(), disabled, update),
+    );
   } else {
     const multi = q.type === "multiple";
     body.push(
@@ -669,6 +678,124 @@ function render() {
             () => confirm("Здати роботу остаточно?") && freeze("submit"),
           ),
     ),
+  );
+}
+// Matching and sequence (docs/design.md, Agreed additions): a grid like the
+// NMT answer sheet. Rows are the numbered left items (or places 1, 2, 3…),
+// columns the lettered right items (or the items to put in order). A tap on
+// a cell joins its row to its column, a second tap undoes it. No dragging,
+// so it works the same with a finger, a mouse and a keyboard.
+const letters = "АБВГДЕЖЗИКЛМНОПРСТУ";
+function gridParts(q, p) {
+  const all = p.options
+    .map((id) => q.options.find((o) => o.id === id))
+    .filter(Boolean);
+  const lettered = (items) =>
+    items.map((o, i) => ({ id: o.id, label: letters[i], text: o.text }));
+  if (q.type === "match") {
+    const left = all.filter((o) => o.side !== "right");
+    return {
+      rows: left.map((o, i) => ({
+        id: o.id,
+        label: String(i + 1),
+        text: o.text,
+      })),
+      cols: lettered(all.filter((o) => o.side === "right")),
+    };
+  }
+  return {
+    rows: all.map((o, i) => ({ id: String(i + 1), label: String(i + 1) })),
+    cols: lettered(all),
+  };
+}
+function gridPicker(q, p, value, disabled, done) {
+  const { rows, cols } = gridParts(q, p);
+  const chosen = new Map(
+    (value ?? []).map((x) => [
+      x.slice(0, x.indexOf(":")),
+      x.slice(x.indexOf(":") + 1),
+    ]),
+  );
+  const list = (items) =>
+    h(
+      "ul",
+      { class: "gridlist" },
+      ...items.map((it) =>
+        h(
+          "li",
+          null,
+          h("b", null, it.label),
+          h("span", { "data-part": "o:" + it.id }, it.text),
+        ),
+      ),
+    );
+  const table = h("table", { class: "grid-answer" });
+  function paint() {
+    table.replaceChildren(
+      h(
+        "thead",
+        null,
+        h(
+          "tr",
+          null,
+          h("td"),
+          ...cols.map((c) => h("th", { scope: "col" }, c.label)),
+        ),
+      ),
+      h(
+        "tbody",
+        null,
+        ...rows.map((r) =>
+          h(
+            "tr",
+            null,
+            h("th", { scope: "row" }, r.label),
+            ...cols.map((c) => {
+              const on = chosen.get(r.id) === c.id;
+              const b = h(
+                "button",
+                {
+                  type: "button",
+                  class: "cell" + (on ? " on" : ""),
+                  "aria-pressed": on ? "true" : "false",
+                  "aria-label":
+                    (q.type === "order" ? "Місце " : "") +
+                    r.label +
+                    " — " +
+                    c.label,
+                  disabled,
+                },
+                on ? "✕" : "",
+              );
+              b.onclick = () => {
+                const col = on ? null : c.id;
+                if (col) chosen.set(r.id, col);
+                else chosen.delete(r.id);
+                done(
+                  [...chosen].map(([a, b]) => a + ":" + b),
+                  { kind: "pair", row: r.id, col },
+                );
+                paint();
+                table
+                  .querySelector(
+                    `tbody tr:nth-child(${rows.indexOf(r) + 1}) td:nth-child(${cols.indexOf(c) + 2}) button`,
+                  )
+                  ?.focus();
+              };
+              return h("td", null, b);
+            }),
+          ),
+        ),
+      ),
+    );
+  }
+  paint();
+  return h(
+    "div",
+    { class: "stack" },
+    q.type === "match" ? list(rows) : null,
+    list(cols),
+    table,
   );
 }
 // Point on a picture: zoom with + and −, drag to pan on touch, a tap puts the

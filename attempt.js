@@ -34,6 +34,12 @@ export function score(items, draft, marks = {}) {
         counts.correct++;
         earned += q.weight;
       } else counts.incorrect++;
+    } else if (q.type === "match" || q.type === "order") {
+      // Each right pair (or item in its right place) earns its share.
+      const share = pairShare(answer, q.correct);
+      earned += q.weight * share;
+      if (share === 1) counts.correct++;
+      else counts.incorrect++;
     } else if (
       answer.length === q.correct.length &&
       q.correct.every((id) => answer.includes(id))
@@ -44,6 +50,22 @@ export function score(items, draft, marks = {}) {
     assessed += q.weight;
   }
   return { counts, earned, possible, assessed };
+}
+// Matching and sequence answers are pairs "row:column": a left item and its
+// right item, or a place and the item put there (docs/design.md, Agreed
+// additions). One pair per row counts; the share is right pairs / all pairs.
+export function pairShare(answer, correct) {
+  if (!Array.isArray(answer) || !correct?.length) return 0;
+  const rows = new Set();
+  let right = 0;
+  for (const pair of answer) {
+    if (typeof pair !== "string") continue;
+    const row = pair.slice(0, pair.indexOf(":"));
+    if (rows.has(row)) continue;
+    rows.add(row);
+    if (correct.includes(pair)) right++;
+  }
+  return right / correct.length;
 }
 // A point answer {x, y} and a zone {x, y, r} in fractions of the picture
 // (r of its width), so the result does not depend on screen size.

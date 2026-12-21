@@ -12,6 +12,8 @@ export function studentItem(q) {
       id: o.id,
       text: o.text,
       ...(o.image ? { image: o.image } : {}),
+      // Matching: the right-hand list (lettered) as opposed to the left.
+      ...(o.side === "right" ? { side: "right" } : {}),
     })),
   };
   if (q.image) item.image = q.image;

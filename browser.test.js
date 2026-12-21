@@ -20,8 +20,9 @@ test(
     const pages = [];
     const errors = [];
     const notes = [];
+    const wires = [];
     try {
-      await mainPath(t, pages, errors, notes);
+      await mainPath(t, pages, errors, notes, wires);
     } catch (e) {
       // Say what every page showed when it broke.
       const shown = [];
@@ -43,12 +44,14 @@ test(
           "\n" +
           shown.join("\n") +
           "\nerrors: " +
-          [...errors, ...notes].join(" ; "),
+          [...errors, ...notes].join(" ; ") +
+          "\nwire:\n" +
+          wires.join("\n"),
       );
     }
   },
 );
-async function mainPath(t, pages, errors, notes) {
+async function mainPath(t, pages, errors, notes, wires) {
   {
     const mf = await start();
     t.after(() => mf.dispose());
@@ -88,6 +91,21 @@ async function mainPath(t, pages, errors, notes) {
       pages.push(page);
       page.setDefaultTimeout(10000);
       page.on("pageerror", (e) => errors.push(e.message));
+      // The meeting point's traffic, for reading a failure.
+      const tag = "p" + pages.length + " ";
+      const wire = (text) =>
+        wires.length < 200 && wires.push(tag + text.slice(0, 140));
+      page.on("websocket", (ws) => {
+        wire("ws " + ws.url().split("?")[1]);
+        ws.on("framesent", (f) => wire("> " + f.payload));
+        ws.on("framereceived", (f) => wire("< " + f.payload));
+        ws.on("close", () => wire("ws closed"));
+        ws.on("socketerror", (e) => wire("ws error " + e));
+      });
+      page.on(
+        "response",
+        (r) => r.status() >= 400 && wire(r.status() + " " + r.url()),
+      );
       page.on(
         "console",
         (m) => m.type() === "error" && notes.push(m.text().slice(0, 300)),

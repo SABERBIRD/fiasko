@@ -644,7 +644,9 @@ function answerKey(input) {
   for (const [id, q] of Object.entries(input)) {
     requireValue(
       q &&
-        ["single", "multiple", "written", "point"].includes(q.type) &&
+        ["single", "multiple", "written", "point", "match", "order"].includes(
+          q.type,
+        ) &&
         (q.correct ?? []).every((x) => typeof x === "string"),
       "Невірний ключ відповідей.",
     );

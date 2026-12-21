@@ -101,9 +101,12 @@ export function assign(pools, random = Math.random) {
       pool,
       id: q.id,
       weight: p.weight ?? q.weight,
-      options: (p.mixOptions ? shuffle(q.options, random) : q.options).map(
-        (o) => o.id,
-      ),
+      // Sequence and matching items are always mixed: in the teacher's
+      // order they would give the answer away.
+      options: (p.mixOptions || q.type === "order" || q.type === "match"
+        ? shuffle(q.options, random)
+        : q.options
+      ).map((o) => o.id),
     }));
   });
 }

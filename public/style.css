@@ -1171,3 +1171,84 @@ form.bare {
   padding: 0;
   font-size: 1.25rem;
 }
+/* Matching and sequence: the NMT-style answer grid (docs/design.md). */
+.gridlist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.gridlist li {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+}
+.gridlist b {
+  min-width: 1.5em;
+}
+.grid-answer {
+  border-collapse: collapse;
+  margin-top: 4px;
+}
+.grid-answer th {
+  padding: 4px 6px;
+  font-weight: 700;
+  text-align: center;
+}
+.grid-answer td {
+  padding: 3px;
+}
+.grid-answer .cell {
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  font-size: 1.2rem;
+  border-radius: 6px;
+}
+.grid-answer .cell.on {
+  background: var(--primary);
+  color: var(--primary-ink);
+}
+/* The teacher's file (docs/local-first.md): the status in the top bar,
+   facts in save windows, the line when results are not saved yet. */
+.save-state {
+  font-size: 0.875rem;
+  min-height: 36px;
+  padding: 0 10px;
+}
+.save-state.unsaved {
+  background: var(--notice);
+  color: var(--notice-ink);
+}
+.facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 16px;
+  margin: 0 0 12px;
+}
+.facts dt {
+  color: var(--muted);
+}
+.facts dd {
+  margin: 0;
+  font-weight: 700;
+}
+.unsaved-line {
+  background: var(--notice);
+  color: var(--notice-ink);
+  padding: 8px 10px;
+  border-radius: 6px;
+}
+.pw input {
+  flex: 1;
+  min-width: 0;
+}
+.pw {
+  flex-wrap: nowrap;
+}
+.dropping {
+  outline: 3px dashed var(--primary);
+  outline-offset: 6px;
+}
