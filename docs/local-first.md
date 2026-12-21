@@ -63,6 +63,32 @@ No "install as app" step: teachers may not know how. Instead the data file is wo
 
 - Paid option: an encrypted copy on the owner's server, so the teacher can work from any device (today's sealing code).
 
+## Owner's answers of 21 December 2026 (evening)
+
+- **The six windows of the mockup are approved** ([canvas](https://claude.ai/artifact/4Jqadyjg48PTPiK2mbG64L)).
+- **The file is encrypted with the teacher's key** («а чого ні?»). The existing vault.js does it: the file holds only sealed data plus the salt; the key unlocks it. Consequences, to be shown in a mockup before code:
+  - «Почати з нуля» creates the teacher's key and shows it once, with a way to keep it (save or print). Losing it means nobody can open the file, as today.
+  - Opening the file in a new browser asks for the key once; the browser then remembers it as today (non-extractable, «Не запам’ятовувати на цьому пристрої»).
+- **The `.fiasko` file must work on iPhone and iPad too.** How:
+  - Saving: a download with a fixed name «Фіаско 2026-12-21 16-05.fiasko» and the generic type `application/octet-stream`, so Safari keeps the name and does not add `.txt` or `.json`. iPhone and iPad put it in Files › Downloads.
+  - Opening: «Відкрити мій файл» uses a plain file picker without a type filter, so Files shows and allows the file on iPhone, iPad and Android.
+  - Tapping the file in Files or Finder will not open Фіаско by itself (no app is linked to the type); the teacher opens it from the site. This is the same on every system.
+
+## Free hosting programmes (owner's question, 21 December 2026)
+
+Checked whether a sponsor could run today's server design for free instead of the rework. Summary:
+
+| Programme | Gives | Fits Фіаско? | Catch |
+|---|---|---|---|
+| [Cloudflare Project Alexandria](https://www.cloudflare.com/lp/project-alexandria) | Yearly credits: more Workers requests, R2, plan upgrade; amounts not published | Only one that runs today's code as is. Needs a recognised open-source licence (the repo has none yet) and "solely non-profit" | No numbers, no promise on Durable Objects, decided case by case, yearly; rules out the later paid option |
+| [Cloudflare for nonprofits](https://blog.cloudflare.com/expanding-startups-for-nonprofits) | Up to $250,000 credits | No: registered non-profit organisation required | Needs a registered organisation |
+| [Vercel open source](https://vercel.com/open-source-program) | $3,600 over 3 years | No: other platform (rework), applications closed | Cohorts, 3 years then ends |
+| [AWS open source credits](https://aws.amazon.com/blogs/opensource/aws-cloud-credits-for-open-source-projects-affirming-our-commitment) | Credits, amount not stated | Weak: other platform, prefers projects useful to AWS | Excel form by email, reviewed monthly |
+| DigitalOcean open source credits | — | — | [Ended in 2026](https://itsfoss.com/news/digitalocean-open-source-credits-end/), no renewals |
+| Oracle Always Free | A small virtual server | No: a server to look after | [Halved without notice in June 2026](https://infoq.com/news/2026/07/oracle-cloud-free-tier-limits/) |
+
+Conclusion (recommended to the owner): sponsorships are decided by others, can end without notice and give no numbers, so they cannot replace the device-based design. Alexandria can still be asked later for the small part that stays on Cloudflare.
+
 ## Open
 
-- Whether the file gets a password. Default in the mockup: none, like an ordinary document on the teacher's own computer.
+- Where the teacher keeps the key (save as file, print, both): shown in the next mockup.
