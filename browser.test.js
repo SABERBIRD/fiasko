@@ -329,9 +329,27 @@ async function mainPath(t, pages, errors, notes, wires) {
     await phone2
       .getByText("Збережено на телефоні · чекає інтернету")
       .waitFor({ timeout: 40000 });
-    await phone2.waitForTimeout(long ? 60000 : 15000);
+    // While still without a connection the learner closes the page and
+    // opens the link again: the page comes back from the phone's own
+    // storage, on the same question with the same answer, and sends it all
+    // once the connection is back.
+    const back = await phone2.context().newPage();
+    back.on("pageerror", (e) => errors.push(e.message));
+    await phone2.close();
+    await back.goto(link);
+    await back.getByText("питання 3 з 3").waitFor({ timeout: 20000 });
+    const kept =
+      (await back.locator(".grid-answer .cell.on, .choice.on").count()) +
+      (
+        await back
+          .locator("textarea")
+          .inputValue({ timeout: 1000 })
+          .catch(() => "")
+      ).length;
+    assert.ok(kept > 0, "the answer came back from the phone's storage");
+    await back.waitForTimeout(long ? 60000 : 5000);
     cut.on = false;
-    await saved2();
+    await back.getByText("збережено ✓").waitFor({ timeout: 60000 });
     await tab.close();
     await teacher.bringToFront();
     // Back and Next stay at the bottom of the phone screen.

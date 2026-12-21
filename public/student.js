@@ -357,6 +357,8 @@ function waiting(data) {
 }
 async function showReceipt(data) {
   stopped = true;
+  screenLock?.release?.().catch(() => {});
+  screenLock = null;
   clearPictures();
   clearInterval(remaining);
   clearInterval(network);
@@ -533,6 +535,7 @@ function render() {
     q.prompt,
   );
   body.push(prompt);
+  keepScreenOn();
   const aloud = readAloud(q, p);
   if (aloud) body.push(aloud);
   if (q.image && q.type !== "point")
@@ -825,6 +828,19 @@ function questionList(index, move) {
   document.body.append(dialog);
   dialog.querySelector(".here")?.focus();
 }
+// While the learner works, the phone's screen stays on (where the browser
+// allows); taken again when the page comes back to the front.
+let screenLock = null;
+async function keepScreenOn() {
+  try {
+    if (!stopped && view?.plan && document.visibilityState === "visible")
+      screenLock ??= await navigator.wakeLock?.request("screen");
+  } catch {}
+}
+document.addEventListener("visibilitychange", () => {
+  screenLock = null;
+  keepScreenOn();
+});
 // Matching and sequence (docs/design.md, Agreed additions): a grid like the
 // NMT answer sheet. Rows are the numbered left items (or places 1, 2, 3…),
 // columns the lettered right items (or the items to put in order). A tap on

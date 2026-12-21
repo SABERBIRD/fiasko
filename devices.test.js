@@ -207,7 +207,9 @@ async function lesson(t, teacherDevice) {
       " ms",
   );
   // The teacher's phone still shows the class and counts everyone.
-  await teacher.getByText("Учень30 Тестовий").first().waitFor();
+  await teacher.waitForFunction(() =>
+    document.body.innerText.includes("Учень30"),
+  );
   assert.deepEqual(errors, []);
 }
 

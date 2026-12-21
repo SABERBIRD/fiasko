@@ -77,7 +77,10 @@ test("the class on the teacher's device: meeting point, presence, pokes, links",
   assert.equal((await changed).attempt, Object.keys(online.seen)[0]);
 
   // The teacher starts the test: the learner's page is told at once.
+  assert.equal(c.server.running(), false);
   await c.teacher("runs/" + id, { action: "start" }, "PATCH");
+  // A started test keeps the teacher's screen on.
+  assert.equal(c.server.running(), true);
   for (let i = 0; i < 50 && !pokes; i++)
     await new Promise((r) => setTimeout(r, 100));
   assert.ok(pokes > 0, "learner was not poked");

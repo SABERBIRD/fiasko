@@ -79,6 +79,14 @@ function localServer(sqlite, saved, onChange) {
     live() {
       return [...env.rooms.keys()];
     },
+    // A test has started and is not over: the screen is kept on.
+    running() {
+      return (
+        env.home.run(
+          "SELECT count(*) AS n FROM run_index WHERE started IS NOT NULL AND closed IS NULL",
+        ).rows[0].n > 0
+      );
+    },
     stop() {
       clearInterval(timer);
       host.stop();

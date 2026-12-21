@@ -19,7 +19,32 @@ async function openHistory(attempt, batch) {
 }
 // One live view of a run, shared by the class, results and replay screens.
 async function openRun(id) {
-  const run = await api("runs/" + id);
+  let run = await api("runs/" + id);
+  // Answers that arrive after the test ended (the learner had no connection,
+  // or closed the page and came back later) were recorded on the learner's
+  // phone before the end: the page stops taking answers at its own deadline.
+  // They are taken in and marked as sent late (owner, 21 December 2026).
+  const late = (run.conflicts ?? []).filter(
+    (c) => c.reason === "late" && !c.decision,
+  );
+  for (const c of late) {
+    const a = run.attempts.find((x) => x.id === c.attempt && x.current);
+    if (!a) continue;
+    await api("runs/" + id, "PATCH", {
+      action: "resolve",
+      attempt: a.id,
+      conflict: c.id,
+      accept: true,
+      revision: a.revision,
+    }).catch(() => {});
+  }
+  if (late.length) run = await api("runs/" + id);
+  const sentLate = new Set(
+    (run.conflicts ?? [])
+      .filter((c) => c.reason === "late" && c.decision === "accepted")
+      .map((c) => c.attempt),
+  );
+  for (const a of run.attempts) a.late = sentLate.has(a.id);
   const own = await openTeacherRun(keys, run);
   const bundle = await openStudentBundle(own.runKeyObject, run.student);
   return { run, own, bundle };
@@ -174,11 +199,16 @@ routes.class = async (ticket, id) => {
   // The class runs in this tab (docs/local-first.md). On a computer the
   // teacher may switch to other tabs and programs; phones and tablets put a
   // page in the background to sleep, so there the teacher stays on it.
-  function awayHint() {
+  // running: the test has started; only then the screen is kept on and
+  // the note says so (owner, 21 December 2026).
+  function awayHint(running = false) {
     return muted(
-      onPhoneOrTablet()
-        ? "На телефоні чи планшеті не перемикайтеся на інші застосунки, поки йде тест: телефон присипляє сторінку, і учні чекатимуть, доки ви повернетеся. Їхні відповіді не загубляться."
-        : "Можна перемикатися на інші вкладки й програми, лише не закривайте цю вкладку.",
+      (running && navigator.wakeLock
+        ? "Поки йде тест, екран не згасне. "
+        : "") +
+        (onPhoneOrTablet()
+          ? "Тримайте Фіаско на екрані: якщо перемкнутися на інший застосунок, телефон чи планшет призупинить клас. Учні працюють далі, а їхні відповіді дійдуть, щойно ви повернетеся."
+          : "Можна перемикатися на інші вкладки й програми, лише не закривайте цю вкладку."),
     );
   }
   // ---- left column ----
@@ -316,7 +346,7 @@ routes.class = async (ticket, id) => {
               unsavedResults(),
             )
           : null,
-        r.closed ? null : awayHint(),
+        r.closed ? null : awayHint(true),
         r.closed
           ? null
           : button("+2 хв усім", async () => {

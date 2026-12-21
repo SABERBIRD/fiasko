@@ -356,8 +356,13 @@ function onPhoneOrTablet() {
 let wakeLock = null;
 async function keepAwake() {
   try {
-    if (local?.live().length && document.visibilityState === "visible")
+    if (local?.running() && document.visibilityState === "visible")
       wakeLock ??= await navigator.wakeLock?.request("screen");
+    else if (wakeLock && !local?.running()) {
+      const held = wakeLock;
+      wakeLock = null;
+      await held.release();
+    }
   } catch {}
 }
 window.addEventListener("online", () => local?.host.wake());

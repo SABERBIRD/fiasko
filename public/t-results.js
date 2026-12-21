@@ -580,6 +580,13 @@ routes.learner = async (ticket, id, attemptId) => {
         win(
           learnerName(own, r.a.seat),
           2,
+          r.a.late
+            ? h(
+                "p",
+                { class: "chip warn" },
+                "Надіслано із запізненням: не було зв’язку, відповіді записано до кінця тесту.",
+              )
+            : null,
           total,
           suggestionLine,
           label("Оцінка з 12", grade),
