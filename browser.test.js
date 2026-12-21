@@ -56,7 +56,12 @@ async function mainPath(t, pages, errors, notes, wires) {
     const mf = await start();
     t.after(() => mf.dispose());
     const origin = String(await mf.ready).replace(/\/$/, "");
-    const browser = await chromium.launch({ executablePath });
+    // The long check runs Chrome with a window (under xvfb in CI), where a
+    // tab in the background is hidden as on a teacher's computer.
+    const browser = await chromium.launch({
+      executablePath,
+      headless: process.env.FIASKO_LONG !== "1",
+    });
     t.after(() => browser.close());
     // The clipboard is replaced, so the copied link can be read back; the
     // file pickers are replaced, so the saved file can be read back and
@@ -256,6 +261,7 @@ async function mainPath(t, pages, errors, notes, wires) {
     await elsewhere.bringToFront();
     const hidden = await teacher.evaluate(() => document.visibilityState);
     console.log("teacher tab in background: " + hidden);
+    if (long) assert.equal(hidden, "hidden");
     const saved2 = () =>
       phone2.getByText("збережено ✓").waitFor({ timeout: 60000 });
     const answer2 = async () => {

@@ -31,5 +31,10 @@ jobs:
       - name: Test with local D1 and Chrome
         run: |
           export CHROMIUM="$(command -v google-chrome)"
-          export FIASKO_LONG="${{ inputs.long && '1' || '' }}"
-          npm test
+          if [ "${{ inputs.long }}" = "true" ]; then
+            # A real window, so a tab in the background is really hidden.
+            export FIASKO_LONG=1
+            xvfb-run -a npm test
+          else
+            npm test
+          fi
