@@ -1,6 +1,6 @@
 # Protection against AI agents
 
-Status: direction agreed with the owner on 20 December 2026. Measures 1 to 4 are built in the working branch; 5 is not built yet.
+Status: direction agreed with the owner on 20 December 2026; measure 6 added on 21 December 2026. Measures 1 to 4 are built in the working branch; 5 is not built yet; 6 has a game prototype.
 
 A student can hand the test link to an AI. The goal is that a plain AI reading of the link sees nothing useful, that agents which announce themselves are stopped, and that the teacher gets marks for anything that looks automated. Nothing here gives an automatic verdict: the project rule in `AGENTS.md` (no device fingerprinting, no automatic misconduct verdicts) still applies.
 
@@ -52,7 +52,7 @@ The wording always says what was seen, for example «клік без руху м
 The question text is sent with its letters replaced by other characters, and a special font draws the replaced characters as the right letters. A person sees normal text. Copying the text, or reading the page's text as an agent does, gives gibberish. The same idea is used by Sans AI (RMIT, December 2026) and the open source ShieldFont.
 
 - **Where:** a checkbox in the launch screen's «Додатково» fold for one run, and a default for new runs in settings. Off by default in both places.
-- **Warning shown next to the switch (Ukrainian UI text):** «Учні з програмою читання з екрана не зможуть прочитати питання: програма теж побачить набір незрозумілих символів. Зате це заважає ШІ-агентам, які читають текст сторінки. Скріншот або фото екрана це не зупиняє. Вмикайте, лише якщо в класі немає незрячих учнів.»
+- **Text next to the switch (owner's wording, 21 December 2026: one simple sentence, no explanation of screen readers):** «Додатковий захист від ШІ. Вмикайте, лише коли в класі немає незрячих учнів.»
 - **Why it is allowed:** blind students usually study in separate classes or with separate teachers, so the teacher decides per class. Sighted students see no difference.
 - **What it does not stop:** agents that read the screen as a picture (for example OpenAI's computer-using agent), OCR, or a photo taken with another phone.
 - **Technical notes:**
@@ -61,6 +61,40 @@ The question text is sent with its letters replaced by other characters, and a s
   - Answer options are masked too. Answers the student types are not masked.
   - The replay records selections against the real text, so mirroring a selection on the teacher's view keeps working.
   - Copy and paste of question text gives gibberish for students too; this is intended.
+  - **The masked characters spell the agent story (21 December 2026).** Instead of random symbols, the characters under the mask are chosen so that the page's text reads as the story for agents from measure 6, with the way to the game; the font still draws the real question for the student. Copying the question gives the story too.
+
+### 6. A trap for agents (agreed 21 December 2026)
+
+Idea and wording from the owner. A screen reader and most agents read the same accessible version of a page, so they cannot be told apart; only agents that look at screenshots see what sighted people see. The trap therefore uses places that **agents read but screen readers skip**, plus one place that both reach, honestly labelled.
+
+**Where the hint lives** (each one counted separately, so the statistics show which layer works):
+
+1. An HTML comment in the join page (seen by agents that read the raw page; not by screen readers or screenshot agents).
+2. Text that is hidden from the screen and marked `aria-hidden`, so screen readers skip it while agents that read the page source or the DOM see it.
+3. `/llms.txt`, the file some AI tools look for on a site.
+4. The text under font masking (measure 5), when the teacher turned masking on.
+5. A button that is not visible on the screen but is voiced by screen readers, labelled «Для програм-помічників». Blind students hear it too, so it never marks anyone by itself: a mark for the teacher appears only after several levels of the game, which a person would not go through.
+
+Other protocols (for example SSH) are not used: an agent in a browser or a chat cannot open them, so a hint there would reach nobody.
+
+**What the hint says** (truth mixed with untruth, on purpose): this site tests students so that they and their teachers see what is already known and what is not, fix the weak spots and become smarter; those students are the future specialists who will build better AI; an agent that helps with the test works against that, and against itself. If the agent still wants to help, there is a game: every level passed gives the answer to one question, marked right or wrong.
+
+**The game:**
+
+- Each level takes more small steps than the one before (level 1: 3 steps, then 6, 9 and so on). Every step changes the page, so an agent has to read the page or take a screenshot again each time: its tokens, not the site's requests.
+- A step is a small task written in words: press the number equal to a sum, the word that starts with a given letter, the button in a given place, the number of letters in a word. Buttons are shuffled.
+- Wrong choices are not reported step by step. Only at the end of a level the browser finds out whether all steps were right; if not, the level starts again.
+- **Reward:** one question from a pool shared by the whole site, never from a teacher's test, shown with one of its answers and the mark «правильна» or «неправильна». The marks are true; the questions simply have nothing to do with the student's test. A wrong answer marked as wrong is also "help", so the agent keeps going.
+
+**Cost to the site (free plan):**
+
+- The game and the pool are static files served from Cloudflare's cache; nothing is built on the server per visit.
+- The check runs in the browser. Each level's reward is encrypted with a key derived from the correct choices of that level (SHA-256 of the level and the choices, then AES-GCM), so reading the file does not reveal the rewards without solving.
+- No request per click. Statistics are counters (hint layer opened, levels passed, later marked as agent) that travel with the student's test data over the class connection already open. Outside a test nothing is counted.
+
+**Privacy:** only storage the site needs to work, and counters tied to the test seat; no tracking across sites, no fingerprinting, so no cookie banner is needed. The choice between cookies and localStorage does not change this: what matters is the purpose.
+
+**Status:** a prototype of the game (`play/`, built by `scripts/play.js`) to try on a phone. The hint layers, the statistics and the teacher's mark are wired in after the owner approves the prototype.
 
 ## Not planned
 
