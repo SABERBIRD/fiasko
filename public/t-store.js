@@ -12,8 +12,14 @@ function localDb(mode, fn) {
     req.onerror = () => reject(req.error);
     req.onsuccess = () => {
       const db = req.result;
-      const t = db.transaction("data", mode);
-      const r = fn(t.objectStore("data"));
+      let t, r;
+      try {
+        t = db.transaction("data", mode);
+        r = fn(t.objectStore("data"));
+      } catch (e) {
+        db.close();
+        return reject(e);
+      }
       t.oncomplete = () => {
         db.close();
         resolve(r?.result);
