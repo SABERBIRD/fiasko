@@ -27,7 +27,7 @@ export async function classroom(t, saved = null) {
     }
   };
   const local = await import("./dist/local.mjs");
-  sqlite ??= await initSqlite();
+  sqlite ??= await initSqlite({ print: () => {}, printErr: () => {} });
   let changes = 0;
   const server = local.localServer(sqlite, saved, () => changes++);
   const links = new Map();

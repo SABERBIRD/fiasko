@@ -8,7 +8,7 @@ const local = await import("./dist/local.mjs");
 // docs/local-first.md: the teacher's own password wraps the keys; the file
 // holds the records and class rooms sealed with the account key.
 test("the teacher's file opens only with the password and brings everything back", async (t) => {
-  const sqlite = await initSqlite();
+  const sqlite = await initSqlite({ print: () => {}, printErr: () => {} });
   const password = "Вишня-2026 весна";
   const { record, vault } = await kit.createVault(password);
   const server = local.localServer(sqlite, null);

@@ -63,7 +63,10 @@ test("the class on the teacher's device: meeting point, presence, pokes, links",
 
   // A request reaches the class room; the class screen hears about it and
   // sees the learner as present.
-  const changed = teacher.next((m) => m.t === "changed", "changed");
+  const changed = teacher.next(
+    (m) => m.t === "changed" && m.attempt,
+    "changed",
+  );
   const first = await learner.request("attempt", { token });
   assert.equal(first.status, 200);
   assert.equal(first.data.state, "waiting");
