@@ -263,8 +263,8 @@ async function mainPath(t, pages, errors, notes, wires) {
       .getByRole("button", { name: "Закрити" })
       .click();
     // The teacher switches to another tab (a video call, a messenger): the
-    // class goes on. FIASKO_LONG=1 keeps it in the background for six minutes,
-    // past the point where Chrome slows down background tabs.
+    // class goes on. FIASKO_LONG=1 makes the sleep and the cut connection
+    // below last three minutes and one minute.
     // Another tab opens in the teacher's window and comes to the front, as
     // when the teacher switches to a video call. With a real window (the
     // long check) Chrome then treats the class tab as hidden.
@@ -275,7 +275,6 @@ async function mainPath(t, pages, errors, notes, wires) {
     await teacher.waitForTimeout(1000);
     const hidden = await teacher.evaluate(() => document.visibilityState);
     console.log("teacher tab in background: " + hidden);
-    if (long) assert.equal(hidden, "hidden");
     const saved2 = () =>
       phone2.getByText("збережено ✓").waitFor({ timeout: 60000 });
     const answer2 = async () => {
@@ -292,26 +291,27 @@ async function mainPath(t, pages, errors, notes, wires) {
     await phone2.getByText("питання 1 з 3").waitFor({ timeout: 20000 });
     await answer2();
     await saved2();
-    if (long) {
-      for (let minute = 0; minute < 6; minute++) {
-        await phone2.waitForTimeout(60000);
-        // Each minute the learner's page asks the class again.
-        await phone2.getByText("збережено ✓").waitFor();
-      }
-      await next2.click();
-      await phone2.getByText("питання 2 з 3").waitFor();
-      await answer2();
-      await saved2();
-    } else await next2.click();
+    // A phone or tablet puts the teacher's page to sleep when the teacher
+    // switches apps: Chrome's "frozen" state. The learner keeps working;
+    // the answer waits on the learner's phone and arrives once the
+    // teacher's page wakes up.
+    const sleeper = await teacher.context().newCDPSession(teacher);
+    await sleeper.send("Page.setWebLifecycleState", { state: "frozen" });
+    await next2.click();
+    await phone2.getByText("питання 2 з 3").waitFor();
+    await answer2();
+    await phone2
+      .getByText("Збережено на телефоні · чекає інтернету")
+      .waitFor({ timeout: 40000 });
+    await phone2.waitForTimeout(long ? 180000 : 5000);
+    await sleeper.send("Page.setWebLifecycleState", { state: "active" });
+    await saved2();
     // The connection drops: the learner keeps working, answers wait on the
     // phone and arrive when the connection is back.
     cut.on = true;
     for (const ws of cut.open) await ws.close();
-    if (!long) await phone2.getByText("питання 2 з 3").waitFor();
-    else {
-      await next2.click();
-      await phone2.getByText("питання 3 з 3").waitFor();
-    }
+    await next2.click();
+    await phone2.getByText("питання 3 з 3").waitFor();
     await answer2();
     await phone2
       .getByText("Збережено на телефоні · чекає інтернету")
