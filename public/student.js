@@ -1416,9 +1416,11 @@ async function sync() {
     busy = false;
     const delay = failures
       ? Math.min(60000, 1000 * 2 ** Math.min(failures - 1, 6))
-      : card
-        ? 180000
-        : 60000;
+      : dirty
+        ? 10000 // something was recorded while sending: send it soon
+        : card
+          ? 180000
+          : 60000;
     schedule(followUp ? 0 : delay);
     followUp = false;
   }
