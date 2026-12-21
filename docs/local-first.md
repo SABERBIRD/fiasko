@@ -108,7 +108,20 @@ For the teacher it looks like an ordinary registration: open the site, press «�
 - The welcome window's «Почати з нуля» becomes «Зареєструватися»; «Відкрити мій файл» stays.
 - The teacher's name is only a label for the browser's password manager and the file; it is never checked against any list and two teachers may use the same name.
 
+## Recovery without a recovery key (owner, 21 December 2026, 18:25; proposal awaiting his pick)
+
+His words, summarised: no secret phrases or recovery keys; let the teacher sign in with Google, Apple or another big account to get back in, still without our own server. «Забули пароль?» must be a button in our design, not underlined text.
+
+Research:
+- **Google** works without a server: the page signs in with Google Identity Services and keeps the teacher's sealed file and the account key in the hidden app folder of the teacher's own Google Drive (scope `drive.appdata`, which Google lists as non-sensitive, [Drive scopes](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)). No security review is needed, only brand verification: a homepage and privacy policy on a domain we own and verify ([requirements](https://support.google.com/cloud/answer/13464321)). So Фіаско needs its own domain (workers.dev cannot be verified). Data then saves into Drive by itself and opens on any device after «Увійти через Google»; the file windows stay only for teachers without Google. Whoever controls the teacher's Google account can open the data. School Google accounts can be limited by the school's admin.
+- **Passkeys with PRF** (a key in the phone's or computer's password manager that can unlock data): no PRF on Windows 10 or on Windows 11 before the February 2026 update ([support matrix](https://www.corbado.com/blog/passkeys-prf-webauthn)), so not the same on every system yet.
+- **Apple**: Sign in with Apple only says who the person is and stores nothing; storage needs iCloud CloudKit; both need a paid Apple developer membership. Later, if needed.
+- **Microsoft**: OneDrive has an app folder like Google's; can be a second button later.
+
+Proposal: «Увійти через Google» as the main way; «Без Google» keeps name + password + file, with no recovery key and a plain warning that a forgotten password cannot be restored without Google (Google can be connected later). Recovery-key window removed.
+
 ## Open
 
+- Owner's pick of the recovery proposal above.
 - Mockup of the registration windows (welcome, registration, recovery key, sign-in from a file, forgotten password) for the owner's approval before code: [canvas](https://claude.ai/artifact/HAzbvduugGCWSUvuE1Rksg).
 - Agent trap (agents.md): per-learner game records move into the teacher's browser and file; the site-wide open counter has no home without a server, decide with the owner when the rebuild reaches it.
