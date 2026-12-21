@@ -698,10 +698,19 @@ function render() {
       "div",
       { class: "foot" },
       navRow,
-      view.back && view.plan.length > 1
-        ? button("Список питань", () => questionList(index, move))
-        : null,
-      locked ? null : button("Здати роботу", handIn),
+      // «Список питань» shares a row with handing in, so «Далі» stays low.
+      h(
+        "div",
+        { class: "row", style: "flex-wrap: nowrap" },
+        view.back && view.plan.length > 1
+          ? button("Список питань", () => questionList(index, move), false, {
+              style: "flex: 1",
+            })
+          : null,
+        locked
+          ? null
+          : button("Здати роботу", handIn, false, { style: "flex: 1" }),
+      ),
     ),
   );
 }
