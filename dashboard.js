@@ -154,7 +154,8 @@ async function changes(sql, owner, id, after, now, journalAfter = 0) {
       `SELECT a.*,c.cursor,c.receipt_id,
  EXISTS(SELECT 1 FROM conflicts k WHERE k.attempt=a.id AND k.decision IS NULL) AS conflict,
  EXISTS(SELECT 1 FROM journal j WHERE j.attempt=a.id AND json_extract(j.data,'$.gap')=1) AS historyGap,
- (SELECT json_group_array(json_object('alias',substr(o.alias,1,8),'time',o.admitted,'generation',o.generation)) FROM observations o WHERE o.attempt=a.id AND o.admitted>?) AS observations
+ (SELECT json_group_array(json_object('alias',substr(o.alias,1,8),'time',o.admitted,'generation',o.generation)) FROM observations o WHERE o.attempt=a.id AND o.admitted>?) AS observations,
+ (SELECT json_object('opened',t.opened,'passed',t.passed,'layer',t.layer) FROM trap t WHERE t.attempt=a.id) AS trap
  FROM activity c JOIN attempts a ON a.id=c.attempt WHERE c.run=? AND c.cursor>? ORDER BY c.cursor`,
       profileCutoff(now),
       id,
@@ -168,6 +169,7 @@ async function changes(sql, owner, id, after, now, journalAfter = 0) {
       receiptId: entry.receipt_id,
       conflict: !!entry.conflict,
       historyGap: !!entry.historyGap,
+      trap: entry.trap ? JSON.parse(entry.trap) : null,
       observations: JSON.parse(entry.observations).map((o) => ({
         ...o,
         alias: aliasName(o.alias),

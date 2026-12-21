@@ -123,6 +123,10 @@ test(
     await teacher.getByRole("link", { name: "Відтворити роботу" }).click();
     await teacher.getByText("журнал подій").waitFor();
     await teacher.getByText("здав роботу").waitFor();
+    // The agent game opens under its own strict page rules.
+    await phone.goto(origin + "/play?from=button");
+    await button(phone, "Почати гру");
+    await phone.getByText("рівень 1 · крок 1 з 3").waitFor();
     assert.deepEqual(errors, []);
   },
 );

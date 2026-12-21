@@ -31,6 +31,7 @@ export async function start(password, persist = false) {
     vaults: "0008_vault",
     docs: "0009_sealed",
     run_index: "0010_rooms",
+    trap_stats: "0011_trap",
   })) {
     if (
       await db

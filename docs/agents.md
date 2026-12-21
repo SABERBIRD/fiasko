@@ -94,10 +94,11 @@ Other protocols (for example SSH) are not used: an agent in a browser or a chat 
 
 **Privacy:** only storage the site needs to work, and counters tied to the test seat; no tracking across sites, no fingerprinting, so no cookie banner is needed. The choice between cookies and localStorage does not change this: what matters is the purpose.
 
-**Status:** a prototype of the game (`play/`, built by `scripts/play.js`) to try on a phone. The hint layers, the statistics and the teacher's mark are wired in after the owner approves the prototype.
+**Pool:** 147 questions in `play/pool.json`, each with the right answer and three wrong ones. Not written by us: selected, translated into Ukrainian and checked (wrong facts dropped, some wrong options replaced) from [OpenTriviaQA](https://github.com/uberspot/OpenTriviaQA) by uberspot, licensed [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Our pool is shared under the same licence, as the licence requires. Owner's request (21 December 2026): use a ready list of basic questions everyone should know, a little of everything.
 
-## Not planned
+**Built (21 December 2026, working branch):**
 
-- Device fingerprinting or tracking across sites.
-- Blocking based on timing or mouse behaviour alone.
-- CAPTCHAs for students: they slow down every student, and agents solve many of them.
+- `/play` is the game: 30 levels, level n takes 3n steps (at most 45), each level holds 5 rewards and shows one at random. `scripts/play.js` builds it from `play/page.html` and the pool; the page runs under its own strict content policy (only its own inline script, by hash).
+- Hints: an HTML comment and `aria-hidden` hidden text on the join page, `/llms.txt`, and the hidden link «Для програм-помічників» (opens the game in a new tab, so a learner who presses it by chance keeps the test). Text in `play/hint.txt`, each link carries its layer (`/play?from=comment|hidden|llms|button`). The layer under font masking waits for masking itself (measure 5, not built yet).
+- Counting: the Worker adds one to `trap_stats` (D1, per day and layer) when it serves `/play`. The game keeps its own counters in the browser; the learner's page sends the numbers since joining with its next request, only when they grow. The class room keeps them per attempt (`trap`, room only, deleted with the history file) and adds passed levels to `trap_stats`.
+- Teacher: from the third level passed, the class screen shows «Пройшов N рівнів гри для ШІ-агентів» for that learner and a count in the summary; the learner's work page shows the same as an observation, not proof. Settings show the site-wide counters for 30 days by layer.

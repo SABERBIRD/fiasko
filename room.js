@@ -27,6 +27,7 @@ const historyTables = [
   "former_writers",
   "observations",
   "agent_marks",
+  "trap",
 ];
 
 // D1-style statements over the room's SQLite, so classroom.js, delivery.js and
@@ -394,11 +395,13 @@ export class ClassRoom {
       db = this.db;
     const body = async () => m.body;
     if (m.op === "join") return admission(sql, m.body, now, m.agent);
-    if (m.op === "attempt")
+    if (m.op === "attempt") {
+      await this.recordTrap(m.body, now);
       return this.withCounts(
         m.body,
         await student(sql, m.body, now, db, m.agent),
       );
+    }
     if (m.op === "create")
       return classroom({ sql, owner: m.owner, method: "POST", now, body, db });
     // Only reachable from the room's own namespace (tests); the Worker never
@@ -507,6 +510,53 @@ export class ClassRoom {
     if (!row) return res;
     return reply({ ...data, counts: JSON.parse(row.counts) });
   }
+  // The agent trap (docs/agents.md, measure 6): the learner's page reports
+  // what the game on this device counted since the learner joined. The room
+  // keeps the highest numbers per attempt and adds new levels to the
+  // site-wide counters in D1.
+  async recordTrap(body, now) {
+    const t = body.trap;
+    if (
+      !t ||
+      typeof t !== "object" ||
+      typeof body.token !== "string" ||
+      ![t.opened, t.passed].every(
+        (n) => Number.isSafeInteger(n) && n >= 0 && n < 100000,
+      )
+    )
+      return;
+    const layer = trapLayers.includes(t.layer) ? t.layer : "other";
+    const a = await this.sql(
+      "SELECT id FROM attempts WHERE writer=? AND current=1",
+      await digest(clean(body.token)),
+    ).first();
+    if (!a) return;
+    const old = await this.sql(
+      "SELECT opened,passed FROM trap WHERE attempt=?",
+      a.id,
+    ).first();
+    if (old && old.opened >= t.opened && old.passed >= t.passed) return;
+    await this.sql(
+      `INSERT INTO trap(attempt,opened,passed,layer,at) VALUES(?,?,?,?,?)
+ ON CONFLICT(attempt) DO UPDATE SET opened=max(opened,excluded.opened),passed=max(passed,excluded.passed),layer=excluded.layer,at=excluded.at`,
+      a.id,
+      t.opened,
+      t.passed,
+      layer,
+      now,
+    ).run();
+    const more = t.passed - (old?.passed ?? 0);
+    if (more > 0)
+      await this.sql
+        .d1(
+          "INSERT INTO trap_stats(day,layer,passed) VALUES(?,?,?) ON CONFLICT(day,layer) DO UPDATE SET passed=passed+excluded.passed",
+          new Date(now).toISOString().slice(0, 10),
+          layer,
+          more,
+        )
+        .run()
+        .catch(() => {});
+  }
   // Who has a socket open and when each last sent anything (ping or message).
   presence() {
     const seen = {};
@@ -577,6 +627,8 @@ export class ClassRoom {
     this.tellTeachers(this.presence());
   }
 }
+// Where an agent found the way to the game (docs/agents.md, measure 6).
+const trapLayers = ["comment", "hidden", "llms", "button", "mask", "other"];
 // The answer key the teacher's page gives the room at the start of a test:
 // per question only its type, right option ids, weight and point zone.
 function answerKey(input) {

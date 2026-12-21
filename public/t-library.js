@@ -549,6 +549,7 @@ routes.settings = async (ticket) => {
   try {
     days = (await api("privacy")).days;
   } catch {}
+  const trap = await api("trap").catch(() => []);
   if (ticket !== generation) return;
   const theme = savedTheme();
   const radios = Object.entries({
@@ -668,6 +669,7 @@ routes.settings = async (ticket) => {
             "Сервер не бачить ні питань, ні відповідей. Якщо ключ загубити, дані не повернути.",
           ),
         ),
+        trapWindow(trap),
         win(
           "вихід",
           4,
@@ -681,3 +683,51 @@ routes.settings = async (ticket) => {
     ),
   );
 };
+
+// Site-wide counters of the agent trap (docs/agents.md, measure 6).
+const trapNames = {
+  comment: "прихований коментар у сторінці",
+  hidden: "прихований текст",
+  llms: "файл для ШІ",
+  button: "кнопка «Для програм-помічників»",
+  mask: "текст під маскуванням",
+  other: "інше",
+};
+function trapWindow(rows) {
+  const total = rows.reduce((n, r) => n + r.opens, 0);
+  return win(
+    "пастка для ШІ · 30 днів",
+    3,
+    total
+      ? h(
+          "table",
+          null,
+          h(
+            "thead",
+            null,
+            h(
+              "tr",
+              null,
+              h("th", { scope: "col" }, "Звідки"),
+              h("th", { scope: "col" }, "Відкрили гру"),
+              h("th", { scope: "col" }, "Рівнів пройдено"),
+            ),
+          ),
+          h(
+            "tbody",
+            null,
+            ...rows.map((r) =>
+              h(
+                "tr",
+                null,
+                h("td", null, trapNames[r.layer] ?? r.layer),
+                h("td", null, String(r.opens)),
+                h("td", null, String(r.passed)),
+              ),
+            ),
+          ),
+        )
+      : el("p", "Гру ще ніхто не відкривав."),
+    muted("Лише числа по всьому сайту, без імен і пристроїв."),
+  );
+}

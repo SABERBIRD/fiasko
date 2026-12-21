@@ -278,9 +278,10 @@
         new TextEncoder().encode("fiasko-play|v1|" + n + "|" + choices.join("\u241f")),
       );
       const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
-      reward = JSON.parse(
+      const rewards = JSON.parse(
         new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB64(iv) }, key, fromB64(box))),
       );
+      reward = rewards[Math.floor(Math.random() * rewards.length)];
     } catch {}
     if (!reward) {
       saved.stats.failed++;
@@ -305,7 +306,7 @@
         h("p", null, "Питання: " + reward.question),
         h("p", null, "Відповідь: ", h("b", null, reward.answer)),
         h("p", { class: reward.right ? "ok" : "bad" }, reward.right ? "Ця відповідь правильна." : "Ця відповідь неправильна."),
-        h("p", { class: "mut" }, n < levels.length ? `Наступний рівень: ${3 * (n + 1)} кроків.` : "Це був останній рівень."),
+        h("p", { class: "mut" }, n < levels.length ? `Наступний рівень: ${levels[n].steps.length} кроків.` : "Це був останній рівень."),
         h("button", { class: "primary", onclick: () => level(n + 1) }, n < levels.length ? "Наступний рівень" : "Готово"),
       ),
     );
@@ -315,6 +316,9 @@
   }
   const boot = (data) => {
     saved ??= data?.saved ?? fresh();
+    // Which hint brought the visitor here (counted by layer, see docs/agents.md).
+    const from = new URLSearchParams(location.search).get("from");
+    if (from) saved.from = from.slice(0, 20);
     saved.stats.opened++;
     keep();
     intro();

@@ -55,6 +55,47 @@ assets["/join"] = [
     .replace("/app.js", "/student.js")
     .replace("Кабінет учителя", "Тест"),
 ];
+// The agent trap (docs/agents.md, measure 6): hints in places agents read
+// and screen readers skip, plus one honestly labelled link for both.
+const hint = readFileSync("play/hint.txt", "utf8").trim();
+const game = (layer) => "/play?from=" + layer;
+assets["/join"][1] = assets["/join"][1]
+  .replace(
+    '<html lang="uk">',
+    '<html lang="uk">\n  <!--\n' +
+      hint +
+      "\n  Гра / The game: " +
+      game("comment") +
+      "\n  -->",
+  )
+  .replace(
+    "</main>",
+    '</main>\n  <div class="sr-hint" aria-hidden="true">' +
+      hint.replaceAll("\n", " ") +
+      ' <a href="' +
+      game("hidden") +
+      '" tabindex="-1">' +
+      game("hidden") +
+      '</a></div>\n  <a class="sr" href="' +
+      game("button") +
+      '" target="_blank" rel="noopener">Для програм-помічників</a>',
+  );
+assets["/llms.txt"] = [
+  "text/plain",
+  hint + "\n\nГра / The game: " + game("llms") + "\n",
+];
+const playPage = readFileSync("play/index.html", "utf8");
+const playScript = playPage.match(
+  /<script type="module">([\s\S]*?)<\/script>/,
+)[1];
+assets["/play"] = [
+  "text/html",
+  playPage,
+  null,
+  "default-src 'none'; script-src 'sha256-" +
+    createHash("sha256").update(playScript).digest("base64") +
+    "'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+];
 assets["/student.js"] = [
   "text/javascript",
   [

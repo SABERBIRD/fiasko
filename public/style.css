@@ -1060,7 +1060,8 @@ details.more[open] .arr {
   font-weight: 700;
   white-space: nowrap;
 }
-.sr {
+.sr,
+.sr-hint {
   position: absolute;
   width: 1px;
   height: 1px;

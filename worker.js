@@ -313,6 +313,16 @@ async function api(req, env, url) {
   if (kind === "privacy" && !id)
     return privacy(env, sql, owner, method, body, now);
   if (kind === "runs" && !id && method === "GET") return runList(sql, owner);
+  // Site-wide counters of the agent trap for the last 30 days.
+  if (kind === "trap" && !id && method === "GET")
+    return reply(
+      (
+        await sql(
+          "SELECT layer,sum(opens) AS opens,sum(passed) AS passed FROM trap_stats WHERE day>=? GROUP BY layer",
+          new Date(now - 30 * 86400000).toISOString().slice(0, 10),
+        ).all()
+      ).results,
+    );
   if (kind === "runs" && !id && method === "POST") {
     const b = await body();
     const run = opaque(b.id);
@@ -456,8 +466,23 @@ export default {
   async scheduled(event, env) {
     await expireHistory(env, event.scheduledTime);
   },
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
+    // The agent game: count the open by the hint layer it came from.
+    if (url.pathname === "/play" && req.method === "GET" && env.DB)
+      ctx?.waitUntil(
+        env.DB.prepare(
+          "INSERT INTO trap_stats(day,layer,opens) VALUES(?,?,1) ON CONFLICT(day,layer) DO UPDATE SET opens=opens+1",
+        )
+          .bind(
+            new Date().toISOString().slice(0, 10),
+            trapLayers.includes(url.searchParams.get("from"))
+              ? url.searchParams.get("from")
+              : "other",
+          )
+          .run()
+          .catch(() => {}),
+      );
     const asset = Object.hasOwn(assets, url.pathname) && assets[url.pathname];
     if (asset && url.pathname === "/join" && signedAgent(req))
       return new Response(agentMessage, {
@@ -479,6 +504,7 @@ export default {
           "Referrer-Policy": "no-referrer",
           "Content-Type": asset[0] + "; charset=utf-8",
           "Content-Security-Policy":
+            asset[3] ??
             "default-src 'self'; img-src 'self' blob: data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
         },
       });

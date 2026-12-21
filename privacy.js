@@ -123,6 +123,7 @@ async function eraseSeats(sql, db, run, seats) {
     "conflicts",
     "deliveries",
     "observations",
+    "trap",
     "activity",
   ].map((t) =>
     sql(

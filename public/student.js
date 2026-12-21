@@ -350,7 +350,10 @@ async function join() {
       attemptKeyRaw = k.raw;
       if (bundle.observe) profileInfo = browserProfile(first.policy);
       try {
-        localStorage.setItem(storageKey, JSON.stringify({ token, key: k.raw }));
+        localStorage.setItem(
+          storageKey,
+          JSON.stringify({ token, key: k.raw, trap: trapNow() }),
+        );
       } catch {
         storageWarning();
       }
@@ -925,6 +928,39 @@ function display(data, offline = false) {
   tick();
 }
 
+// ---- The agent game on this device (docs/agents.md, measure 6) ----
+// The game page counts its opens and passed levels in this browser. The
+// numbers since joining ride along with the next request, only when they grow.
+function trapNow() {
+  try {
+    const g = JSON.parse(localStorage.getItem("fiasko-play") || "null");
+    return {
+      opened: g?.stats?.opened ?? 0,
+      passed: g?.stats?.passed ?? 0,
+      layer: g?.from,
+    };
+  } catch {
+    return { opened: 0, passed: 0 };
+  }
+}
+let trapSent = "";
+function trapReport() {
+  let base = { opened: 0, passed: 0 };
+  try {
+    base = JSON.parse(localStorage.getItem(storageKey) || "null")?.trap ?? base;
+  } catch {}
+  const now = trapNow();
+  const trap = {
+    opened: Math.max(0, now.opened - base.opened),
+    passed: Math.max(0, now.passed - base.passed),
+    layer: now.layer,
+  };
+  const text = JSON.stringify(trap);
+  if ((!trap.opened && !trap.passed) || text === trapSent) return {};
+  trapSent = text;
+  return { trap };
+}
+
 // ---- Sending ----
 let failures = 0,
   followUp = false,
@@ -1066,6 +1102,7 @@ async function sync() {
     let data = await request("attempt", {
       token,
       ...profileInfo,
+      ...trapReport(),
       ...(sent ? body : { heartbeat: !!view, full: !bundle }),
     });
     if (stopped) return;
@@ -1114,6 +1151,7 @@ async function sync() {
         ? "Є зміни для надсилання."
         : "збережено ✓";
   } catch (e) {
+    trapSent = "";
     failures++;
     offlineNote.hidden = !card;
     indicator.textContent = "Збережено на телефоні · чекає інтернету";

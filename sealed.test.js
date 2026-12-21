@@ -206,6 +206,32 @@ test("a whole lesson is stored and delivered sealed, scored in the teacher's bro
     box: history,
   });
   assert.equal(logged.status, 200, logged.data.error);
+
+  // The agent trap: hints on the join page and in llms.txt, the game counts
+  // its opens by layer, and the learner's page reports levels with its seat.
+  const joinPage = await (await fetch(origin + "/join")).text();
+  assert.match(joinPage, /<!--[\s\S]*\/play\?from=comment[\s\S]*-->/);
+  assert.match(joinPage, /aria-hidden="true"[^>]*>[^<]*ШІ-агентів/);
+  assert.match(joinPage, />Для програм-помічників</);
+  assert.match(
+    await (await fetch(origin + "/llms.txt")).text(),
+    /\/play\?from=llms/,
+  );
+  const play = await fetch(origin + "/play?from=comment");
+  assert.match(play.headers.get("content-security-policy"), /sha256-/);
+  await play.text();
+  const reported = await call("attempt", {
+    token,
+    trap: { opened: 1, passed: 4, layer: "comment" },
+  });
+  assert.equal(reported.status, 200);
+  const marked = (await teacher("runs/r1/changes?after=0")).data.attempts[0];
+  assert.deepEqual(marked.trap, { opened: 1, passed: 4, layer: "comment" });
+  const stats = (await teacher("trap")).data;
+  assert.deepEqual(
+    stats.find((x) => x.layer === "comment"),
+    { layer: "comment", opens: 1, passed: 4 },
+  );
   assert.equal(logged.data.gap, false);
   const done = await call("attempt", {
     token,

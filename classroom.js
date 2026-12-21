@@ -391,7 +391,8 @@ async function classroom({ sql, owner, method, id, now, body, db, attemptId }) {
     const attempts = [];
     for (const entry of (
       await sql(
-        `SELECT a.*, EXISTS(SELECT 1 FROM journal j WHERE j.attempt=a.id AND json_extract(j.data,'$.gap')=1) AS historyGap FROM attempts a WHERE a.run=? AND (? IS NULL OR a.id=?) ORDER BY a.ordinal`,
+        `SELECT a.*, EXISTS(SELECT 1 FROM journal j WHERE j.attempt=a.id AND json_extract(j.data,'$.gap')=1) AS historyGap,
+ (SELECT json_object('opened',t.opened,'passed',t.passed,'layer',t.layer) FROM trap t WHERE t.attempt=a.id) AS trap FROM attempts a WHERE a.run=? AND (? IS NULL OR a.id=?) ORDER BY a.ordinal`,
         id,
         attemptId,
         attemptId,
@@ -400,7 +401,11 @@ async function classroom({ sql, owner, method, id, now, body, db, attemptId }) {
       const a = entry.current
         ? await finishExpired(sql, r, unpackAttempt(entry), now)
         : unpackAttempt(entry);
-      attempts.push(attemptView(r, a, now));
+      attempts.push(
+        attemptView(r, a, now, {
+          trap: entry.trap ? JSON.parse(entry.trap) : null,
+        }),
+      );
     }
     const conflicts = (
       await sql(

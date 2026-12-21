@@ -113,3 +113,21 @@ CREATE TRIGGER admitted_profile AFTER INSERT ON observations BEGIN
  INSERT INTO activity(run,attempt) SELECT run,id FROM attempts WHERE id=new.attempt
  ON CONFLICT(attempt) DO UPDATE SET cursor=excluded.cursor;
 END;
+
+CREATE TABLE trap (
+ attempt TEXT PRIMARY KEY REFERENCES attempts(id) ON DELETE CASCADE,
+ opened INTEGER NOT NULL DEFAULT 0,
+ passed INTEGER NOT NULL DEFAULT 0,
+ layer TEXT,
+ at INTEGER NOT NULL
+);
+
+CREATE TRIGGER trap_activity AFTER INSERT ON trap BEGIN
+ INSERT INTO activity(run,attempt) SELECT run,id FROM attempts WHERE id=new.attempt
+ ON CONFLICT(attempt) DO UPDATE SET cursor=excluded.cursor;
+END;
+
+CREATE TRIGGER trap_change AFTER UPDATE ON trap BEGIN
+ INSERT INTO activity(run,attempt) SELECT run,id FROM attempts WHERE id=new.attempt
+ ON CONFLICT(attempt) DO UPDATE SET cursor=excluded.cursor;
+END;

@@ -331,6 +331,7 @@ routes.class = async (ticket, id) => {
         a.extra
           ? muted("Додано +" + Math.round(a.extra / 60000) + " хв")
           : null,
+        trapLine(a),
         a.pending
           ? row(
               button(
@@ -595,6 +596,13 @@ routes.class = async (ticket, id) => {
           " · без зв’язку ",
           h("b", null, String(offline)),
         ),
+        trapCount(cur)
+          ? h(
+              "p",
+              { class: "chip warn" },
+              "Грали в гру для ШІ-агентів: " + trapCount(cur),
+            )
+          : null,
         missing.length
           ? el(
               "p",
@@ -651,4 +659,21 @@ function qrCanvas(text, size) {
     ),
   );
   return c;
+}
+
+// The agent trap (docs/agents.md, measure 6). A person rarely goes through
+// several levels, so a mark appears only from the third level on.
+const trapLevels = 3;
+function trapLine(a) {
+  if (!a.trap) return null;
+  return a.trap.passed >= trapLevels
+    ? h(
+        "p",
+        { class: "chip warn", style: "white-space: normal" },
+        "Пройшов " + a.trap.passed + " рівнів гри для ШІ-агентів",
+      )
+    : muted("Відкривав гру для ШІ-агентів");
+}
+function trapCount(attempts) {
+  return attempts.filter((a) => (a.trap?.passed ?? 0) >= trapLevels).length;
 }

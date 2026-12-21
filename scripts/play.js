@@ -4,7 +4,11 @@
 // the page learns whether a level was right only when the reward opens.
 import { readFileSync, writeFileSync } from "node:fs";
 
-const levels = 10;
+// Level n takes 3n steps, at most 45; each level holds a few rewards and the
+// page shows one of them at random, so the whole pool gets used.
+const levels = 30,
+  rewardsPerLevel = 5,
+  stepsOf = (n) => Math.min(3 * n, 45);
 const pool = JSON.parse(readFileSync("play/pool.json", "utf8")).questions;
 const words = [
   "абрикос",
@@ -140,16 +144,20 @@ const data = [],
   answers = [];
 const used = new Set();
 for (let level = 1; level <= levels; level++) {
-  const steps = Array.from({ length: 3 * level }, step);
+  const steps = Array.from({ length: stepsOf(level) }, step);
   for (const s of steps)
     if (!s.choices.includes(s.answer)) throw Error("answer not among choices");
   answers.push(steps.map((s) => s.answer));
-  let q;
-  do q = pick(pool);
-  while (used.has(q[0]) && used.size < pool.length);
-  used.add(q[0]);
-  const shown = Math.floor(Math.random() * 4) + 1;
-  const reward = { question: q[0], answer: q[shown], right: shown === 1 };
+  const rewards = [];
+  for (let k = 0; k < rewardsPerLevel; k++) {
+    let q;
+    do q = pick(pool);
+    while (used.has(q[0]) && used.size < pool.length);
+    used.add(q[0]);
+    // One answer: the right one (index 1) or one of the three wrong ones.
+    const shown = 1 + Math.floor(Math.random() * 4);
+    rewards.push({ question: q[0], answer: q[shown], right: shown === 1 });
+  }
   const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
   const box = await subtle.encrypt(
     { name: "AES-GCM", iv },
@@ -157,7 +165,7 @@ for (let level = 1; level <= levels; level++) {
       level,
       steps.map((s) => s.answer),
     ),
-    enc.encode(JSON.stringify(reward)),
+    enc.encode(JSON.stringify(rewards)),
   );
   data.push({
     steps: steps.map(({ text, choices }) => ({ text, choices })),
