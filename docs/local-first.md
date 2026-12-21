@@ -1,6 +1,6 @@
 # The class runs on the teacher's device (agreed direction, 21 December 2026)
 
-Status: direction chosen by the owner on 21 December 2026, **not built**. A mockup of the new windows and moments comes first; no code until he approves it. Where this file differs from architecture.md, encryption.md, identity.md and the channel rules "no open registration" and "the teacher key is the only login", this file wins once it is built.
+Status: direction chosen by the owner on 21 December 2026, **not built**. A mockup of the new windows and moments comes first ([canvas](https://claude.ai/artifact/4Jqadyjg48PTPiK2mbG64L)); no code until he approves it. Where this file differs from architecture.md, encryption.md, identity.md and the channel rules "no open registration" and "the teacher key is the only login", this file wins once it is built.
 
 ## Why
 
@@ -24,6 +24,7 @@ No "install as app" step: teachers may not know how. Instead the data file is wo
    - starting a test: the button reads **«Зберегти і почати»** while there are unsaved changes; one press saves, then starts;
    - finishing a test: **«Завершити і зберегти»**; if the time runs out on its own, the class screen shows a line «Результати ще не збережено у файл» with **«Зберегти»**;
    - leaving or closing the page with unsaved changes: the browser's own "leave the page?" question. Its text cannot be changed by the site, and it does not appear on iPhone or iPad or reliably on phones, so the moments above matter more.
+   - **after that question, if the teacher stays** (owner's words, 21 December 2026): the page notices it is still open and shows its own small window «Не забудьте файл» with **«Зберегти»** and «Не зараз». «Зберегти» opens the system save dialog (or saves straight into the known file in Chrome and Edge). If the teacher leaves instead, the page is gone and cannot show anything; the data stays in the browser.
 4. **Save status in the title bar,** like Google Docs and draw.io: «Збережено у файл о 15:40» or «Є незбережені зміни». Pressing it saves. No extra button.
 5. **Opening an older file.** Each file carries the time of its last change. If the browser holds newer data than the file being opened, the site says so and offers to keep the newer data or open the file anyway, so an old copy never silently replaces newer work.
 
@@ -32,6 +33,13 @@ No "install as app" step: teachers may not know how. Instead the data file is wo
 - **Chrome and Edge on Windows, Mac, Linux:** the first save asks where to put the file; later saves write into the same file without a question (as Excalidraw does). After the browser is reopened, the first save asks once "allow editing this file?" (Chrome's "Allow on every visit"). Between the moments the site may also save into the file quietly, so the status is mostly «Збережено».
 - **Safari (Mac, iPhone, iPad), Firefox, Android:** a site cannot write into an existing file there. Each save makes a new file in Downloads, named with the date and time (for example «Фіаско 21.12 15-40»), so the newest is easy to find. Opening means picking a file. Old copies pile up; the teacher may delete them.
 - The visible flow (moments, buttons, status, welcome window) is the same everywhere; only where the file lands differs.
+- In Chrome and Edge the save dialog lets the teacher click the existing file and replace it (the system asks "replace?"). Safari and Firefox by default save straight to Downloads without a dialog and add a number to a repeated name instead of replacing.
+
+### File name and type (owner's question, 21 December 2026)
+
+- Name: «Фіаско» plus date and time, for example «Фіаско 2026-12-21 16-05» (no colons: Windows forbids them).
+- Own type `.fiasko`, so the file is recognisable. Inside it is plain JSON.
+- The open dialog does **not** filter by type: on iPhone and some Android phones a filter by an unknown type greys the file out ([WebKit bug 279606](https://lists.webkit.org/pipermail/webkit-unassigned/2024-September/1184163.html)). The site checks the content after opening and says plainly if it is not a Фіаско file.
 
 ### Research
 
