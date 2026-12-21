@@ -17,13 +17,44 @@ test(
   "teacher and learner in Chromium",
   { skip: !existsSync(executablePath) && "no Chromium here" },
   async (t) => {
+    const pages = [];
+    const errors = [];
+    const notes = [];
+    try {
+      await mainPath(t, pages, errors, notes);
+    } catch (e) {
+      // Say what every page showed when it broke.
+      const shown = [];
+      for (const p of pages)
+        shown.push(
+          p.url().split("#")[0] +
+            ": " +
+            (
+              await p
+                .locator("body")
+                .innerText()
+                .catch(() => "")
+            )
+              .replace(/\s+/g, " ")
+              .slice(0, 400),
+        );
+      throw Error(
+        e.message.split("\n")[0] +
+          "\n" +
+          shown.join("\n") +
+          "\nerrors: " +
+          [...errors, ...notes].join(" ; "),
+      );
+    }
+  },
+);
+async function mainPath(t, pages, errors, notes) {
+  {
     const mf = await start();
     t.after(() => mf.dispose());
     const origin = String(await mf.ready).replace(/\/$/, "");
     const browser = await chromium.launch({ executablePath });
     t.after(() => browser.close());
-    const errors = [];
-    const notes = [];
     // The clipboard is replaced, so the copied link can be read back; the
     // file pickers are replaced, so the saved file can be read back and
     // opened again (a real picker is a window outside the page).
@@ -54,6 +85,7 @@ test(
       const context = await browser.newContext(options);
       await context.addInitScript(clipboard, file);
       const page = await context.newPage();
+      pages.push(page);
       page.setDefaultTimeout(10000);
       page.on("pageerror", (e) => errors.push(e.message));
       page.on(
@@ -202,5 +234,5 @@ test(
     await button(phone, "Почати гру");
     await phone.getByText("рівень 1 · крок 1 з 3").waitFor();
     assert.deepEqual(errors, []);
-  },
-);
+  }
+}
