@@ -75,6 +75,7 @@ async function startLocal(saved) {
   keepAwake();
 }
 function persistSoon() {
+  keepAwake();
   clearTimeout(persisting);
   persisting = setTimeout(persistNow, 600);
 }

@@ -28,9 +28,12 @@ jobs:
           node-version: 24
       - run: npm ci
       - run: npm run build && node --check dist/worker.mjs
-      - name: Test with local D1 and Chrome
+      # Safari's engine, for learners and a teacher on iPhone (devices.test.js).
+      - run: npx playwright-core install --with-deps webkit
+      - name: Test with local D1, Chrome and WebKit
         run: |
           export CHROMIUM="$(command -v google-chrome)"
+          export WEBKIT=1
           if [ "${{ inputs.long }}" = "true" ]; then
             # A real window, so a tab in the background is really hidden.
             export FIASKO_LONG=1
