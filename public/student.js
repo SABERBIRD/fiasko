@@ -36,10 +36,11 @@ const sealedAnswers = new Map(); // qid -> {json, box}
 // ---- The link to the teacher's page (link.js, docs/local-first.md) ----
 // The class runs on the teacher's device. The page meets it at the class
 // link's meeting point and talks to it directly when the network allows.
+// Until the learner has a seat (token) there is nothing to ask again.
 const channel = guestLink(link, {
-  onpoke: () => schedule(0),
+  onpoke: () => token && schedule(0),
   onstate: (on) => {
-    if (on && !stopped) schedule(0);
+    if (on && token && !stopped) schedule(0);
   },
 });
 async function request(route, data) {

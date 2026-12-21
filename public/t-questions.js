@@ -5,11 +5,26 @@ const typeNames = {
   multiple: "кілька відповідей",
   written: "письмова",
   point: "точка на картинці",
+  match: "відповідність",
+  order: "послідовність",
 };
+// Matching: left items and right items (side "right"), pairs in correct as
+// "left:right". Sequence: items in the right order, correct as "place:item".
+const leftItems = (q) => (q.options ?? []).filter((o) => o.side !== "right");
+const rightItems = (q) => (q.options ?? []).filter((o) => o.side === "right");
+function orderKey(q) {
+  q.correct = (q.options ?? []).map((o, i) => i + 1 + ":" + o.id);
+}
 function questionMeta(q) {
   const n = q.options?.length ?? 0;
   if (q.type === "written") return "письмова";
   if (q.type === "point") return "точка на картинці";
+  if (q.type === "match")
+    return (
+      "відповідність · " + countText(leftItems(q).length, "пара", "пари", "пар")
+    );
+  if (q.type === "order")
+    return "послідовність · " + countText(n, "крок", "кроки", "кроків");
   const pictures = q.options?.some((o) => o.image) ? " · картинки" : "";
   return (
     (q.type === "single" ? "одна" : "кілька") +
@@ -23,6 +38,17 @@ function questionProblem(q) {
   if (!q.prompt?.trim()) return "немає тексту";
   if (q.type === "point") return q.image && q.zone ? "" : "немає зони";
   if (q.type === "written") return "";
+  if (q.type === "match") {
+    const left = leftItems(q).filter((o) => o.text.trim());
+    if (left.length < 2) return "замало пар";
+    if (left.some((o) => !q.correct?.some((c) => c.startsWith(o.id + ":"))))
+      return "не всі пари";
+    return "";
+  }
+  if (q.type === "order")
+    return (q.options ?? []).filter((o) => o.text.trim()).length < 2
+      ? "замало кроків"
+      : "";
   if ((q.options ?? []).filter((o) => o.text.trim() || o.image).length < 2)
     return "замало варіантів";
   if (!q.correct?.length) return "немає правильної";
@@ -136,6 +162,173 @@ function zoneEditor(q, redraw) {
   );
 }
 
+// Matching in the editor: each row is a pair, left = right; extra right
+// items (without a pair) make guessing harder, as in the NMT.
+function matchEditor(q, repaint, li) {
+  q.options ??= [];
+  q.correct ??= [];
+  const box = el("div");
+  const input = (o, placeholder) => {
+    const t = h("input", {
+      class: "edit",
+      value: o.text,
+      placeholder,
+      "aria-label": placeholder,
+    });
+    t.oninput = () => (o.text = t.value);
+    return t;
+  };
+  const drop = (...items) =>
+    button(
+      "×",
+      () => {
+        const ids = items.map((o) => o.id);
+        q.options = q.options.filter((o) => !ids.includes(o.id));
+        q.correct = q.correct.filter(
+          (c) =>
+            !ids.some((id) => c.startsWith(id + ":") || c.endsWith(":" + id)),
+        );
+        repaint();
+      },
+      false,
+      { class: "tool", "aria-label": "Прибрати" },
+    );
+  for (const left of leftItems(q)) {
+    const pair = q.correct.find((c) => c.startsWith(left.id + ":"));
+    let right = q.options.find((o) => o.id === pair?.split(":")[1]);
+    if (!right) {
+      right = { id: uuid().slice(0, 8), text: "", side: "right" };
+      q.options.push(right);
+      q.correct.push(left.id + ":" + right.id);
+    }
+    box.append(
+      h(
+        "div",
+        { class: "opt pairrow" },
+        input(left, "Ліворуч"),
+        h("span", { "aria-hidden": "true" }, "="),
+        input(right, "Праворуч"),
+        drop(left, right),
+      ),
+    );
+  }
+  const paired = new Set(q.correct.map((c) => c.split(":")[1]));
+  for (const extra of rightItems(q).filter((o) => !paired.has(o.id)))
+    box.append(
+      h(
+        "div",
+        { class: "opt pairrow" },
+        muted("без пари", "span"),
+        h("span", { "aria-hidden": "true" }, "="),
+        input(extra, "Зайвий варіант праворуч"),
+        drop(extra),
+      ),
+    );
+  box.append(
+    row(
+      button(
+        "+ пара",
+        () => {
+          const l = { id: uuid().slice(0, 8), text: "" };
+          const r = { id: uuid().slice(0, 8), text: "", side: "right" };
+          q.options.push(l, r);
+          q.correct.push(l.id + ":" + r.id);
+          repaint();
+          li.querySelectorAll(".pairrow input")[
+            leftItems(q).length * 2 - 2
+          ]?.focus();
+        },
+        false,
+        { class: "tool" },
+      ),
+      button(
+        "+ зайвий праворуч",
+        () => {
+          q.options.push({ id: uuid().slice(0, 8), text: "", side: "right" });
+          repaint();
+        },
+        false,
+        { class: "tool" },
+      ),
+    ),
+    muted(
+      "Учень бачить ліві пункти з цифрами, праві з літерами, і для кожної цифри обирає літеру. Бал ділиться на пари: 3 з 4 правильних пар дають 3/4 ваги.",
+    ),
+  );
+  return box;
+}
+// Sequence in the editor: the items in the right order; the learner gets
+// them mixed.
+function orderEditor(q, repaint, li) {
+  q.options ??= [];
+  orderKey(q);
+  const box = el("div");
+  q.options.forEach((o, i) => {
+    const t = h("input", {
+      class: "edit",
+      value: o.text,
+      "aria-label": "Крок " + (i + 1),
+    });
+    t.oninput = () => (o.text = t.value);
+    const move = (to) => () => {
+      q.options.splice(i, 1);
+      q.options.splice(to, 0, o);
+      orderKey(q);
+      repaint();
+    };
+    box.append(
+      h(
+        "div",
+        { class: "opt" },
+        h("span", { class: "num" }, String(i + 1)),
+        t,
+        i > 0
+          ? button("↑", move(i - 1), false, {
+              class: "tool",
+              "aria-label": "Вище",
+            })
+          : null,
+        i < q.options.length - 1
+          ? button("↓", move(i + 1), false, {
+              class: "tool",
+              "aria-label": "Нижче",
+            })
+          : null,
+        button(
+          "×",
+          () => {
+            q.options = q.options.filter((x) => x !== o);
+            orderKey(q);
+            repaint();
+          },
+          false,
+          { class: "tool", "aria-label": "Прибрати крок" },
+        ),
+      ),
+    );
+  });
+  const ghost = h("input", {
+    class: "edit mut",
+    placeholder: "+ крок",
+    "aria-label": "Новий крок",
+  });
+  ghost.oninput = () => {
+    q.options.push({ id: uuid().slice(0, 8), text: ghost.value });
+    orderKey(q);
+    repaint();
+    const inputs = li.querySelectorAll(".opt input.edit");
+    const last = inputs[inputs.length - 1];
+    last.focus();
+    last.setSelectionRange(last.value.length, last.value.length);
+  };
+  box.append(
+    h("div", { class: "opt" }, h("span", { class: "num" }, "+"), ghost),
+    muted(
+      "Запишіть кроки в правильному порядку, учні отримають їх перемішаними. Бал ділиться на місця: кожен крок на своєму місці дає свою частку ваги.",
+    ),
+  );
+  return box;
+}
 // The open question: text, type, weight, picture and answer rows in place.
 function questionEditor(n, q, actions) {
   const li = h("li", { class: "qrow active" });
@@ -151,7 +344,15 @@ function questionEditor(n, q, actions) {
     type.setAttribute("aria-label", "Тип питання");
     type.className = "chip";
     type.onchange = () => {
+      const was = q.type;
       q.type = type.value;
+      if (q.type === "match" || was === "match") {
+        q.options = (q.options ?? []).filter((o) => o.side !== "right");
+        q.correct = [];
+        for (const o of q.options) delete o.side;
+      }
+      if (q.type === "order") orderKey(q);
+      else if (was === "order") q.correct = [];
       if (q.type === "written") q.options = [];
       if (q.type === "single") q.correct = (q.correct ?? []).slice(0, 1);
       paint();
@@ -191,6 +392,8 @@ function questionEditor(n, q, actions) {
           : null,
       ),
     );
+    if (q.type === "match") body.append(matchEditor(q, paint, li));
+    if (q.type === "order") body.append(orderEditor(q, paint, li));
     if (q.type === "single" || q.type === "multiple") {
       q.options ??= [];
       q.correct ??= [];
@@ -302,15 +505,26 @@ function questionsFromText(text) {
     const options = (src.options ?? []).map((o) => ({
       id: uuid().slice(0, 8),
       text: String(o.text ?? o),
+      ...(o?.side === "right" ? { side: "right" } : {}),
     }));
+    const newId = (old) =>
+      options[(src.options ?? []).findIndex((o) => o.id === old || o === old)]
+        ?.id;
+    // Pairs "a:b" (matching, sequence) keep their shape with the new ids.
     const correct = (src.correct ?? [])
       .map((c) => {
-        const i = (src.options ?? []).findIndex((o) => o.id === c || o === c);
-        return options[i]?.id;
+        if (src.type === "match") {
+          const [l, r] = String(c).split(":");
+          return newId(l) && newId(r) ? newId(l) + ":" + newId(r) : null;
+        }
+        if (src.type === "order") return null;
+        return newId(c);
       })
       .filter(Boolean);
-    added.push({
-      type: ["single", "multiple", "written"].includes(src.type)
+    const q = {
+      type: ["single", "multiple", "written", "match", "order"].includes(
+        src.type,
+      )
         ? src.type
         : options.length
           ? "single"
@@ -319,7 +533,9 @@ function questionsFromText(text) {
       options,
       correct,
       weight: Number(src.weight) > 0 ? Number(src.weight) : 1,
-    });
+    };
+    if (q.type === "order") orderKey(q);
+    added.push(q);
   }
   return { added, problems };
 }
